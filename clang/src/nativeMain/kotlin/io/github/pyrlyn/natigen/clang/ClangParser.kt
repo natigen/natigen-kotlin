@@ -26,6 +26,7 @@ import io.github.pyrlyn.natigen.clang.native.ng_inclusions
 import io.github.pyrlyn.natigen.clang.native.ng_parse
 import io.github.pyrlyn.natigen.discovery.CompilerFlags
 import io.github.pyrlyn.natigen.discovery.IncludeLayout
+import io.github.pyrlyn.natigen.discovery.SysrootLayout
 import io.github.pyrlyn.natigen.model.ApiModel
 import io.github.pyrlyn.natigen.model.Diagnostic
 import io.github.pyrlyn.natigen.model.Header
@@ -86,7 +87,7 @@ class ClangParser(private val resourceDirectory: String?) {
             add("-x")
             add(request.language.id)
             request.target?.let { addAll(listOf("-target", it)) }
-            if (flags.sysroot == null && sysroot != null) addAll(listOf("-isysroot", sysroot))
+            if (flags.sysroot == null && sysroot != null) addAll(sysrootFlags(request.target, sysroot))
             if (resourceDirectory != null && request.compilerOptions.none { it.startsWith(RESOURCE_DIR) }) {
                 addAll(listOf(RESOURCE_DIR, resourceDirectory))
             }
@@ -197,7 +198,8 @@ class ClangParser(private val resourceDirectory: String?) {
         val usrInclude = "$sysroot/usr/include"
         val multiarch = runCatching { SystemFileSystem.list(Path(usrInclude)) }.getOrDefault(emptyList())
             .map { it.name }.filter { MULTIARCH.matches(it) }.sorted().map { "$usrInclude/$it" }
-        return listOf("$sysroot/usr/local/include") + multiarch + usrInclude
+        val children = runCatching { SystemFileSystem.list(Path(sysroot.ifEmpty { "/" })) }.getOrDefault(emptyList()).map { it.name }
+        return SysrootLayout.mingwIncludeDirectories(sysroot, children) + listOf("$sysroot/usr/local/include") + multiarch + usrInclude
     }
 
     /** Resolves symlinks and `..` so that paths from clang compare equal to the inputs. */
@@ -206,6 +208,14 @@ class ClangParser(private val resourceDirectory: String?) {
     }
 
     private companion object {
+        /**
+         * clang's MinGW toolchain takes its header and library search paths from `--sysroot` only;
+         * `-isysroot` (what Apple and Linux sysroots use) leaves `<sysroot>/<triple>/include` off the
+         * search path, so `#include <windows.h>` from a forced include or a second header fails.
+         */
+        fun sysrootFlags(target: String?, sysroot: String): List<String> =
+            if (target?.let(TargetTriple::parse)?.os == TargetTriple.TargetOs.WINDOWS) listOf("--sysroot=$sysroot") else listOf("-isysroot", sysroot)
+
         const val UMBRELLA_PATH = "/natigen/umbrella.h"
         const val RESOURCE_DIR = "-resource-dir"
         val MULTIARCH = Regex("""[a-z0-9_]+-linux-gnu[a-z0-9_]*""")

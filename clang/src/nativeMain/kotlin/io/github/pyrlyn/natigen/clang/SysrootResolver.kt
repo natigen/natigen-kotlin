@@ -25,7 +25,12 @@ data class Sysroot(val path: String?, val source: String, val warning: String? =
  * 4. A Linux target that is not the host: the sysroot Kotlin/Native itself uses for that target,
  *    from `~/.konan/dependencies` (or `$KONAN_DATA_DIR/dependencies`), newest first. cinterop
  *    parses against the same headers.
- * 5. Otherwise the host's headers.
+ * 5. A Windows target that is not the host: the MinGW-w64 sysroot Kotlin/Native itself uses for
+ *    `mingwX64`, from `~/.konan/dependencies/msys2-mingw-w64-x86_64-*` (or
+ *    `$KONAN_DATA_DIR/dependencies`), newest first. It carries the Win32 API headers (`windows.h`,
+ *    `winuser.h`, ...) that cinterop parses for `mingwX64`. Only x86_64 exists: Kotlin/Native has
+ *    no Windows ARM64 target.
+ * 6. Otherwise the host's headers.
  *
  * The sysroot is used for parsing only and is never written to the `.def`: cinterop brings
  * its own for every target.
@@ -49,6 +54,7 @@ class SysrootResolver(
         if (triple?.isApple ?: (host.os == HostOs.MACOS)) return apple(triple)
         val isHost = triple != null && triple.arch == host.arch && host.sameOs(triple)
         if (triple != null && triple.os == TargetOs.LINUX && !isHost) return kotlinNativeLinux(triple)
+        if (triple != null && triple.os == TargetOs.WINDOWS && !isHost) return kotlinNativeMingw(triple)
         return Sysroot(null, "host headers")
     }
 
@@ -92,17 +98,48 @@ class SysrootResolver(
         }
     }
 
-    private companion object {
-        const val SDKROOT = "SDKROOT"
-        const val KONAN_DATA_DIR = "KONAN_DATA_DIR"
-        const val MACOS_SDK = "macosx"
+    private fun kotlinNativeMingw(triple: TargetTriple): Sysroot {
+        if (triple.arch != MINGW_ARCH) {
+            return Sysroot(null, "host headers", "Kotlin/Native has no ${triple.arch} Windows target; pass --sysroot <MinGW-w64 sysroot> to parse for it")
+        }
+        val sysroot = konanDependencies()?.let { directory ->
+            listDirectory(directory).filter { it.startsWith(MINGW_SYSROOT_PREFIX) }
+                .sortedWith(LibclangLocator.VERSION_DESCENDING)
+                .map { "$directory/$it" }
+                .firstOrNull { isDirectory("$it/$MINGW_TRIPLE/include") }
+        }
+        return if (sysroot != null) {
+            Sysroot(sysroot, "Kotlin/Native MinGW-w64 sysroot for $MINGW_TRIPLE")
+        } else {
+            Sysroot(
+                null,
+                "host headers",
+                "no MinGW-w64 sysroot for $MINGW_TRIPLE: pass --sysroot, or build any Kotlin/Native mingwX64 target once so that it " +
+                    "downloads ${MINGW_SYSROOT_PREFIX}* into ~/.konan/dependencies",
+            )
+        }
+    }
+
+    private fun konanDependencies(): String? =
+        (environment(KONAN_DATA_DIR) ?: environment("HOME")?.let { "$it/.konan" } ?: environment("USERPROFILE")?.let { "$it/.konan" })
+            ?.let { "$it/dependencies" }
+
+    companion object {
+        private const val SDKROOT = "SDKROOT"
+        private const val KONAN_DATA_DIR = "KONAN_DATA_DIR"
+        private const val MACOS_SDK = "macosx"
+
+        /** The clang triple of Kotlin/Native's `mingwX64` target. */
+        const val MINGW_TRIPLE = "x86_64-w64-mingw32"
+        private const val MINGW_ARCH = "x86_64"
+        private const val MINGW_SYSROOT_PREFIX = "msys2-mingw-w64-x86_64-"
 
         /**
          * The macOS SDK is asked for without `--sdk`: that is the SDK `xcode-select` and the clang
          * driver use, while `--sdk macosx` may pick another installed Xcode and then headers taken
          * from the active SDK no longer look like system headers.
          */
-        fun xcrunCommand(sdk: String): String =
+        private fun xcrunCommand(sdk: String): String =
             if (sdk == MACOS_SDK) "xcrun --show-sdk-path" else "xcrun --sdk $sdk --show-sdk-path"
     }
 }

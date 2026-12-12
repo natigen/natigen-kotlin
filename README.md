@@ -33,6 +33,10 @@ How the shared request maps onto natigen-kotlin:
 | `facade`, `fixups`, `verify` | exit 3, the diagnostic names the field |
 | unknown fields, wrong `contract_version`, invalid JSON, BOM | exit 2 |
 
+A `windows` platform is parsed for Kotlin/Native's `mingwX64` (`x86_64-w64-mingw32`) against
+Kotlin/Native's own MinGW-w64 sysroot, so Win32 API headers generate from any host; see
+[docs/windows.md](docs/windows.md) for how it works, how to enable or disable it, tests and limitations.
+
 The worker writes no files; it returns them in the response and natigen-cli writes them.
 Exit codes: 0 ok, 2 bad request, 3 unsupported, 4 parse error, 5 libclang missing, 6 I/O,
 7 environment (sysroot, pkg-config), 70 internal error.
