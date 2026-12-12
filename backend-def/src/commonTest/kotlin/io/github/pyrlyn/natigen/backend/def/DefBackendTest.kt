@@ -37,6 +37,19 @@ class DefBackendTest {
     }
 
     @Test
+    fun forcedIncludesBecomeLeadingHeadersOutsideTheFilter() {
+        val headers = listOf(
+            Header("/mingw/include/tlhelp32.h", "tlhelp32.h", HeaderRole.INPUT),
+            Header("/mingw/include/windows.h", "windows.h", HeaderRole.SYSTEM),
+        )
+        val parsed = model(headers).copy(compilerOptions = listOf("-include", "windows.h", "-DUNICODE", "-includewinsock2.h"))
+        val text = generate(BackendConfig("out/toolhelp.def", emptyMap()), parsed)
+        assertTrue("headers = windows.h winsock2.h tlhelp32.h\n" in text, text)
+        assertTrue("headerFilter = tlhelp32.h\n" in text, text)
+        assertTrue("compilerOpts = -DUNICODE\n" in text, text)
+    }
+
+    @Test
     fun packageDefaultsToSanitizedOutputName() {
         assertTrue("package = libfoo_2\n" in generate(BackendConfig("build/libfoo-2.def", emptyMap())))
         assertTrue("package = _3d\n" in generate(BackendConfig("3d.def", emptyMap())))

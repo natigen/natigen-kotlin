@@ -23,8 +23,10 @@ Windows counterpart of the macOS path that produced
    CRT and the other Win32 headers it pulls in stay out, like `headerFilter = winhttp.h` in
    Kotlin/Native's own `platform.winhttp`.
 
-Most Win32 headers need `windows.h` first. Force it in with `compiler_options`; the same flags go
-into `compilerOpts` of the `.def`, so cinterop sees the same translation unit:
+Most Win32 headers need `windows.h` first. Force it in with `-include windows.h` in
+`compiler_options`. The `def` backend turns every forced include into a leading `headers` entry
+(cinterop for `mingw_x64` aborts on `-include` in `compilerOpts`), so cinterop reads the same
+translation unit and `windows.h` stays out of `headerFilter`:
 
 ```json
 {
@@ -45,10 +47,10 @@ into `compilerOpts` of the `.def`, so cinterop sees the same translation unit:
 writes `gen/windows/toolhelp.def`:
 
 ```
-headers = tlhelp32.h
+headers = windows.h tlhelp32.h
 headerFilter = tlhelp32.h
 package = toolhelp
-compilerOpts = -include windows.h -DUNICODE
+compilerOpts = -DUNICODE
 ```
 
 cinterop resolves against Kotlin/Native's platform libraries by default, so types that
@@ -75,6 +77,7 @@ gradle :core:macosArm64Test :clang:macosArm64Test :cli:macosArm64Test
 - `SysrootLayoutTest`: MinGW include directories and `headerFilter` roles (pure, every host).
 - `SysrootResolverTest`: newest `msys2-mingw-w64-x86_64-*` wins, missing sysroot and ARM64
   Windows give a warning with a fix, a Windows host keeps its own headers (fake file systems).
+- `DefBackendTest.forcedIncludesBecomeLeadingHeadersOutsideTheFilter`: `-include` handling.
 - `WorkerTest.windowsIsParsedForKotlinNativeMingwX64UnlessTheOptionsNameATarget`: request mapping.
 - `WorkerTest.realWindowsGenerationWithTheKotlinNativeMingwSysroot`: real libclang parse of
   `tlhelp32.h`. It runs only when the MinGW-w64 sysroot is in `~/.konan/dependencies` and prints

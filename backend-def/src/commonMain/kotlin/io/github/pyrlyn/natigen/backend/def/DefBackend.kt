@@ -63,11 +63,12 @@ class DefBackend : Backend {
         val projectHeaders = model.headers.filter { it.role != HeaderRole.SYSTEM }
         val namedEnums = model.enums.filter { it.name.isNotEmpty() && it.constants.isNotEmpty() }
         val (flagEnums, plainEnums) = namedEnums.partition(EnumStyle::isFlagSet)
+        val (forcedIncludes, compilerOptions) = splitForcedIncludes(model.compilerOptions)
         val def = DefFile(
-            headers = projectHeaders.filter { it.role == HeaderRole.INPUT }.map { it.includeName },
+            headers = forcedIncludes + projectHeaders.filter { it.role == HeaderRole.INPUT }.map { it.includeName },
             headerFilter = projectHeaders.map { it.includeName }.distinct().sorted(),
             packageName = packageName(model, config),
-            compilerOptions = model.compilerOptions,
+            compilerOptions = compilerOptions,
             platformCompilerOptions = withHost(platformFlags(config.all(PLATFORM_COMPILER_OPT)), config.hostFlags.platform, config.hostFlags.compilerOptions),
             linkerOptions = config.all(LINKER_OPT),
             platformLinkerOptions = withHost(platformFlags(config.all(PLATFORM_LINKER_OPT)), config.hostFlags.platform, config.hostFlags.linkerOptions),
@@ -87,6 +88,29 @@ class DefBackend : Backend {
                 "markdown" -> add(GeneratedFile(config.output + ".md", ApiDocumentation.write(model, def.excludedFunctions.toSet())))
             }
         }
+    }
+
+    /**
+     * `-include windows.h` makes clang read a prerequisite header before the inputs; Win32 headers
+     * such as `tlhelp32.h` need it. cinterop aborts on `-include` in `compilerOpts` (Kotlin/Native
+     * 2.5.0, mingw_x64), so a forced include becomes a leading `headers` entry instead: the same
+     * translation unit, and it stays out of `headerFilter`, so its declarations are not bound again.
+     */
+    private fun splitForcedIncludes(options: List<String>): Pair<List<String>, List<String>> {
+        val forced = mutableListOf<String>()
+        val rest = mutableListOf<String>()
+        var i = 0
+        while (i < options.size) {
+            val option = options[i]
+            when {
+                option == FORCED_INCLUDE && i + 1 < options.size -> { forced += options[i + 1]; i++ }
+                option.startsWith(FORCED_INCLUDE) && option.length > FORCED_INCLUDE.length && !option.startsWith("-include-") ->
+                    forced += option.removePrefix(FORCED_INCLUDE)
+                else -> rest += option
+            }
+            i++
+        }
+        return forced to rest
     }
 
     private fun documentedFunctions(model: ApiModel, config: BackendConfig): List<FunctionDecl> {
@@ -128,6 +152,7 @@ class DefBackend : Backend {
     }
 
     companion object {
+        private const val FORCED_INCLUDE = "-include"
         const val PACKAGE = "package"
         const val LINKER_OPT = "linker-opt"
         const val PLATFORM_COMPILER_OPT = "platform-compiler-opt"

@@ -192,8 +192,8 @@ class WorkerTest {
         val file = (doc["files"] as List<*>).single() as Map<*, *>
         assertEquals("gen/windows/z.def", file["path"])
         val content = file["content"] as String
-        assertTrue("headers = tlhelp32.h\n" in content, content)
+        assertTrue("headers = windows.h tlhelp32.h\n" in content, content)
         assertTrue("headerFilter = tlhelp32.h\n" in content, "windows.h and the CRT must stay out of headerFilter: $content")
-        assertTrue("compilerOpts = -include windows.h -DUNICODE" in content, content)
+        assertTrue("compilerOpts = -DUNICODE" in content && "-include" !in content, content)
     }
 }
