@@ -97,6 +97,15 @@ class SysrootResolverTest {
     }
 
     @Test
+    fun anMsvcTargetNeverAutoSelectsTheMingwSysroot() {
+        val msvc = resolve(macHost, null, listOf("--target=x86_64-pc-windows-msvc"))
+        assertNull(msvc.path)
+        assertTrue("Microsoft SDK" in msvc.warning.orEmpty())
+        assertNull(resolve(macHost, "x86_64-pc-windows-msvc19.40").path)
+        assertEquals("/sdk", resolve(macHost, "x86_64-pc-windows-msvc", explicit = "/sdk").path)
+    }
+
+    @Test
     fun aMissingMingwSysrootIsAWarningWithAFix() {
         val missing = resolve(macHost, "x86_64-w64-mingw32", env = mapOf("KONAN_DATA_DIR" to "/nowhere"))
         assertNull(missing.path)
