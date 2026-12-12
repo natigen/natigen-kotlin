@@ -190,7 +190,8 @@ install_release() {
         printf '%s\n' 'int natigen_libclang_probe(void);' > "$probe_h"
         # `if !` would hide the real exit code; exit 5 is the binary's "libclang missing".
         _status=0
-        "$install_dir/natigen" "$probe_h" -o "$probe_def" >"$work/probe.out" 2>"$work/probe.err" || _status=$?
+        printf '{"contract_version":1,"base_dir":"%s","name":"probe","output":"gen","platforms":{"linux":{"driver":"c","headers":["%s"]}}}\n' "$work" "$probe_h" \
+            | "$install_dir/natigen" --worker >"$work/probe.out" 2>"$work/probe.err" || _status=$?
         if [ "$_status" -ne 0 ]; then
             if [ "$_status" -eq 5 ]; then
                 libclang_instructions
