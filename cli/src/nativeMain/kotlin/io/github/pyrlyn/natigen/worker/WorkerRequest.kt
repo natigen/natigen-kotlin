@@ -2,6 +2,8 @@ package io.github.pyrlyn.natigen.worker
 
 import io.github.pyrlyn.natigen.ExitCode
 import io.github.pyrlyn.natigen.Invocation
+import io.github.pyrlyn.natigen.clang.SysrootResolver
+import io.github.pyrlyn.natigen.discovery.CompilerFlags
 
 /** A request the worker refuses, with the contract exit code to answer it with. */
 class RequestException(val exitCode: Int, message: String) : Exception(message)
@@ -27,6 +29,15 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
         )
         val SUPPORTED_PLATFORM_FIELDS = setOf("driver", "headers", "compiler_options", "sysroot", "framework_paths")
         val UNSUPPORTED_TOP_LEVEL = listOf("facade", "fixups", "verify")
+
+        /**
+         * The clang target a platform is parsed for when its compiler_options name none. Only
+         * `windows` has one, Kotlin/Native's `mingwX64`: `windows.h` exists only in a MinGW-w64 or
+         * Windows SDK sysroot, so a Windows platform must never fall back to the host's headers.
+         * The sysroot then comes from Kotlin/Native's own MinGW-w64 distribution. Every other
+         * platform keeps the host target, as before.
+         */
+        val PLATFORM_TARGETS = mapOf("windows" to SysrootResolver.MINGW_TRIPLE)
 
         /** natigen-kotlin's backend for each driver it supports, and the generated file's extension. */
         val BACKENDS = mapOf("c" to ("def" to ".def"), "jvm" to ("jvm" to ".java"))
@@ -80,6 +91,8 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
             if (headers.isEmpty()) throw RequestException(BAD, "$at.headers: driver $driver needs at least one header")
             val resolve = { p: String -> if (isAbsolute(p)) p else "$baseDir/$p" }
             val frameworks = strings(entry, "framework_paths", at).map { "-F" + resolve(it) }
+            val compilerOptions = frameworks + strings(entry, "compiler_options", at)
+            val target = if (CompilerFlags(compilerOptions).target != null) null else PLATFORM_TARGETS[platform]
             val sysroot = entry["sysroot"]?.let { it as? String ?: throw RequestException(BAD, "$at.sysroot must be a string") }
             return Job(
                 platform,
@@ -87,8 +100,8 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
                     inputs = headers.map(resolve),
                     output = "$output/$platform/$name$extension",
                     backend = backend,
-                    compilerOptions = frameworks + strings(entry, "compiler_options", at),
-                    target = null,
+                    compilerOptions = compilerOptions,
+                    target = target,
                     libclang = null,
                     language = null,
                     include = emptyList(),

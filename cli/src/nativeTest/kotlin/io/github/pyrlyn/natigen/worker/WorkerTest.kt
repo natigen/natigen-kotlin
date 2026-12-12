@@ -58,6 +58,17 @@ class WorkerTest {
     }
 
     @Test
+    fun windowsIsParsedForKotlinNativeMingwX64UnlessTheOptionsNameATarget() {
+        val seen = mutableListOf<io.github.pyrlyn.natigen.Invocation>()
+        val w = Worker { seen += it; Generated(0, emptyList(), emptyList()) }
+        run(request("""{"windows":{"driver":"c","headers":["a.h"]},"linux":{"driver":"c","headers":["a.h"]},"macos":{"driver":"c","headers":["a.h"]}}"""), w)
+        assertEquals(listOf("macos" to null, "windows" to "x86_64-w64-mingw32", "linux" to null), seen.map { it.output.split("/")[1] to it.target })
+        seen.clear()
+        run(request("""{"windows":{"driver":"c","headers":["a.h"],"compiler_options":["--target=x86_64-pc-windows-msvc"]}}"""), w)
+        assertEquals(null, seen.single().target, "an explicit target in compiler_options wins")
+    }
+
+    @Test
     fun badRequestsExitTwo() {
         val cases = mapOf(
             "invalid json" to "{",
@@ -156,5 +167,33 @@ class WorkerTest {
         val file = (doc["files"] as List<*>).single() as Map<*, *>
         assertEquals("gen/linux/z.def", file["path"])
         assertTrue("headers = z.h" in (file["content"] as String), file["content"].toString())
+    }
+
+    /**
+     * A Win32 API header parsed against Kotlin/Native's MinGW-w64 sysroot. Runs only where that
+     * sysroot is installed (any Kotlin/Native mingwX64 build downloads it); prints why otherwise.
+     */
+    @Test
+    fun realWindowsGenerationWithTheKotlinNativeMingwSysroot() {
+        val konan = environment("KONAN_DATA_DIR") ?: environment("HOME")?.let { "$it/.konan" } ?: return
+        val sysroot = listOf(3, 2, 1).map { "$konan/dependencies/msys2-mingw-w64-x86_64-$it" }
+            .firstOrNull { readTextOrNull("$it/x86_64-w64-mingw32/include/tlhelp32.h") != null }
+        if (sysroot == null) {
+            println("skipped: no Kotlin/Native MinGW-w64 sysroot under $konan/dependencies")
+            return
+        }
+        val header = "$sysroot/x86_64-w64-mingw32/include/tlhelp32.h"
+        val dir = "/tmp/natigen-worker-windows-test"
+        val (code, doc) = run(
+            request("""{"windows":{"driver":"c","headers":["$header"],"compiler_options":["-include","windows.h","-DUNICODE"]}}""").replace("/work/sdk", dir),
+            Worker(),
+        )
+        assertEquals(0, code, doc.toString())
+        val file = (doc["files"] as List<*>).single() as Map<*, *>
+        assertEquals("gen/windows/z.def", file["path"])
+        val content = file["content"] as String
+        assertTrue("headers = tlhelp32.h\n" in content, content)
+        assertTrue("headerFilter = tlhelp32.h\n" in content, "windows.h and the CRT must stay out of headerFilter: $content")
+        assertTrue("compilerOpts = -include windows.h -DUNICODE" in content, content)
     }
 }

@@ -109,8 +109,8 @@ that data model. Generate per target when `long` or `long double` appears in the
   expressions are skipped. The `def` backend leaves macros to cinterop.
 - An `-I` that points outside the project (an absolute SDK or system path) is written to
   `compilerOpts` as given, so such a `.def` is tied to the machine that wrote it.
-- No `mingwX64` build of natigen yet; Windows support exists in the detection code and its unit
-  tests only.
+- No `mingwX64` build of natigen yet: natigen does not run on Windows. Generating for Windows
+  (Win32 headers for Kotlin/Native `mingwX64`) works from macOS and Linux; see [windows.md](windows.md).
 
 ## Tests and what they prove
 
