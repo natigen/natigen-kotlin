@@ -1,5 +1,10 @@
-// End-to-end check: natigen writes .def files for real system libraries, cinterop binds them,
-// and a Kotlin/Native test program calls into each library.
+// End-to-end check: natigen-kotlin's worker writes .def files for real system libraries, cinterop
+// binds them, and a Kotlin/Native test program calls into each library.
+import groovy.json.JsonSlurper
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import javax.inject.Inject
+
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
 }
@@ -7,6 +12,7 @@ plugins {
 val hostOs: String = System.getProperty("os.name")
 val isMacOs = hostOs.startsWith("Mac")
 val hostTarget = if (isMacOs) "macosArm64" else "linuxX64"
+val hostPlatform = if (isMacOs) "macos" else "linux"
 val natigen = rootProject.layout.projectDirectory.file("cli/build/bin/$hostTarget/debugExecutable/natigen.kexe")
 
 val sdkInclude: Provider<String> = if (isMacOs) {
@@ -15,20 +21,55 @@ val sdkInclude: Provider<String> = if (isMacOs) {
     provider { "/usr/include" }
 }
 
-// Debian keeps some headers (curl) in a multiarch directory; the example configs carry the
-// matching compiler and linker flags.
+// Debian keeps some headers (curl) in a multiarch directory.
 val multiarch = "x86_64-linux-gnu"
 
-data class Library(val name: String, val header: String)
+data class Library(val name: String, val header: String, val linkerOpt: String)
 
 val libraries = listOf(
-    Library("zlib", "zlib.h"),
-    Library("sqlite3", "sqlite3.h"),
-    Library("curl", "curl/curl.h"),
+    Library("zlib", "zlib.h", "-lz"),
+    Library("sqlite3", "sqlite3.h", "-lsqlite3"),
+    Library("curl", "curl/curl.h", "-lcurl"),
 )
 
 fun headerPath(include: String, header: String): String =
     listOf("$include/$header", "$include/$multiarch/$header").firstOrNull { file(it).exists() } ?: "$include/$header"
+
+/**
+ * Sends one worker request to natigen-kotlin and writes the returned .def file. The worker contract
+ * has no field for the cinterop package or linker options, so the task sets the package and appends
+ * the linker lines itself, as a Gradle build would for any generated .def.
+ */
+abstract class GenerateDef @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFile abstract val worker: RegularFileProperty
+    @get:Input abstract val request: Property<String>
+    @get:Input abstract val libraryName: Property<String>
+    @get:Input abstract val platform: Property<String>
+    @get:Input abstract val packageName: Property<String>
+    @get:Input abstract val extraLines: ListProperty<String>
+    @get:OutputFile abstract val output: RegularFileProperty
+
+    @TaskAction
+    fun generate() {
+        val out = ByteArrayOutputStream()
+        exec.exec {
+            commandLine(worker.get().asFile.path, "--worker")
+            standardInput = ByteArrayInputStream(request.get().toByteArray(Charsets.UTF_8))
+            standardOutput = out
+        }
+        @Suppress("UNCHECKED_CAST")
+        val response = JsonSlurper().parseText(out.toString(Charsets.UTF_8)) as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val files = response["files"] as List<Map<String, String>>
+        val wanted = "gen/${platform.get()}/${libraryName.get()}.def"
+        val def = files.single { it["path"] == wanted }["content"]!!
+            .replace(Regex("(?m)^package = .*$"), "package = ${packageName.get()}")
+        output.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(def + extraLines.get().joinToString("") { it + "\n" })
+        }
+    }
+}
 
 kotlin {
     val target = if (isMacOs) macosArm64() else linuxX64()
@@ -36,30 +77,34 @@ kotlin {
         for (library in libraries) {
             val title = library.name.replaceFirstChar(Char::uppercase)
             val output = layout.buildDirectory.file("natigen/${library.name}.def")
-            // examples/<library>/natigen.toml holds the flags; the header path differs per machine,
-            // and --package overrides the config's package, so this also exercises CLI > config.
-            val arguments = provider {
-                listOf(
-                    natigen.asFile.path,
-                    "--config", rootProject.file("examples/${library.name}/natigen.toml").path,
-                    headerPath(sdkInclude.get(), library.header),
-                    "-o", output.get().asFile.path,
-                    "--package=e2e.${library.name}",
-                )
+            val header = provider { headerPath(sdkInclude.get(), library.header) }
+            val roots = provider {
+                listOf(sdkInclude.get()) + if (isMacOs) emptyList() else listOf("/usr/include/$multiarch")
             }
-            val generate = tasks.register<Exec>("generate${title}Def") {
+            val generate = tasks.register<GenerateDef>("generate${title}Def") {
                 dependsOn(":cli:linkDebugExecutable${hostTarget.replaceFirstChar(Char::uppercase)}")
-                inputs.file(natigen)
-                inputs.file(rootProject.file("examples/${library.name}/natigen.toml"))
-                outputs.file(output)
-                commandLine(arguments.get())
+                worker.set(natigen)
+                libraryName.set(library.name)
+                platform.set(hostPlatform)
+                packageName.set("e2e.${library.name}")
+                request.set(
+                    provider {
+                        val options = roots.get().joinToString(",") { "\"-I$it\"" }
+                        """{"contract_version":1,"base_dir":"${layout.buildDirectory.get().asFile.path}/natigen","name":"${library.name}","output":"gen",""" +
+                            """"platforms":{"$hostPlatform":{"driver":"c","headers":["${header.get()}"],"compiler_options":[$options]}}}"""
+                    },
+                )
+                extraLines.set(
+                    buildList {
+                        add("linkerOpts = ${library.linkerOpt}")
+                        if (!isMacOs) {
+                            add("linkerOpts.linux = -L/usr/lib/$multiarch --allow-shlib-undefined")
+                            add("compilerOpts.linux = -I/usr/include/$multiarch -I/usr/include")
+                        }
+                    },
+                )
+                this.output.set(output)
             }
-            // A second run must find nothing to change: generation is repeatable.
-            val check = tasks.register<Exec>("check${title}Def") {
-                dependsOn(generate)
-                commandLine(arguments.get() + "--check")
-            }
-            tasks.matching { it.name == "${hostTarget}Test" }.configureEach { dependsOn(check) }
             compilations.getByName("main").cinterops.create(library.name) {
                 definitionFile.set(generate.map { layout.buildDirectory.file("natigen/${library.name}.def").get() })
                 // Kotlin/Native ships platform.zlib (and platform.sqlite3 on macOS); without this,
@@ -68,31 +113,6 @@ kotlin {
             }
         }
     }
-    // Synthetic documented C API: compile the generated Kotlin source against its raw cinterop
-    // dependency and exercise the delegation at runtime, without relying on SDK header comments.
-    val documentedHeader = layout.projectDirectory.file("fixtures/documentation.h")
-    val documentedDir = layout.buildDirectory.dir("natigen-documentation")
-    val documentedDef = documentedDir.map { it.file("api.def") }
-    val documentedKotlin = documentedDir.map { it.file("api.def.kt") }
-    val documentationArgs = provider {
-        listOf(natigen.asFile.path, "--no-config", documentedHeader.asFile.path,
-            "-o", documentedDef.get().asFile.path, "--package=e2e.documentation", "--documentation=kotlin")
-    }
-    val generateDocumentation = tasks.register<Exec>("generateDocumentationDef") {
-        dependsOn(":cli:linkDebugExecutable${hostTarget.replaceFirstChar(Char::uppercase)}")
-        inputs.files(natigen, documentedHeader)
-        outputs.files(documentedDef, documentedKotlin)
-        commandLine(documentationArgs.get())
-    }
-    target.compilations.getByName("main").cinterops.create("documentation") {
-        definitionFile.set(generateDocumentation.map { documentedDef.get() })
-    }
-    sourceSets.getByName("${hostTarget}Main").kotlin.srcDir(generateDocumentation.map { documentedDir.get() })
-    val checkDocumentation = tasks.register<Exec>("checkDocumentationDef") {
-        dependsOn(generateDocumentation)
-        commandLine(documentationArgs.get() + "--check")
-    }
-    tasks.matching { it.name == "${hostTarget}Test" }.configureEach { dependsOn(checkDocumentation) }
     sourceSets {
         commonTest.dependencies {
             implementation(kotlin("test"))

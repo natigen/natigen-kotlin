@@ -1,8 +1,8 @@
 #!/bin/sh
-# Run the packaged binary against fixture goldens and the three real libraries.
-# System-library .def files are not committed goldens: zlib, sqlite, and curl headers differ by OS.
-# Those runs must regenerate byte-for-byte (`--check`) and must contain the keys cinterop needs.
-# Fixture expected.def files are the golden comparison.
+# Run the packaged binary as a natigen worker against the three real libraries and a broken header.
+# System-library output is not committed: zlib, sqlite, and curl headers differ by OS, so the checks
+# are on the keys cinterop needs and on the exit codes of the worker contract
+# (natigen-cli docs/contract.md). Fixture goldens are covered by the GoldenTest unit tests.
 set -eu
 
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -17,34 +17,6 @@ fixtures=${NATIGEN_FIXTURES:-$root/fixtures}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/natigen-smoke.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
-
-golden_fixtures() {
-    for case_dir in "$fixtures"/*; do
-        [ -d "$case_dir" ] || continue
-        [ -f "$case_dir/expected.def" ] || continue
-        [ -f "$case_dir/args" ] || continue
-        name=$(basename "$case_dir")
-        out="$work/$name.def"
-        set --
-        while IFS= read -r line || [ -n "$line" ]; do
-            [ -n "$line" ] || continue
-            if [ "${line#-}" = "$line" ] && [ -e "$case_dir/$line" ]; then
-                set -- "$@" "$case_dir/$line"
-            else
-                set -- "$@" "$line"
-            fi
-        done < "$case_dir/args"
-        "$bin" "$@" -o "$out"
-        # '$CASE' is the literal token in the golden files, not a shell expansion.
-        # shellcheck disable=SC2016
-        replace_literal "$case_dir" '$CASE' "$out" "$work/$name.normalized"
-        diff -u "$case_dir/expected.def" "$work/$name.normalized"
-        # shellcheck disable=SC2016
-        replace_literal '$CASE' "$case_dir" "$case_dir/expected.def" "$work/$name.expected"
-        "$bin" "$@" -o "$work/$name.expected" --check
-        printf 'golden %s\n' "$name"
-    done
-}
 
 include_roots() {
     if [ "$(uname -s)" = Darwin ]; then
@@ -75,44 +47,50 @@ EOF
     printf '%s\n' "$_found"
 }
 
-check_library() {
-    _header_rel=$1
-    _package=$2
-    _link=$3
-    _headers_line=$4
-    header=$(find_header "$_header_rel") || die "header not found: $_header_rel (install the library's development package)"
-    out="$work/$_package.def"
-    set -- "$header" --package="$_package" --linker-opt="$_link"
+# request <name> <header> -> a worker request on stdout (paths use forward slashes, as the contract says).
+request() {
+    _options=
     while IFS= read -r root; do
         [ -d "$root" ] || continue
-        set -- "$@" -I "$root"
+        _options="$_options${_options:+,}\"-I$root\""
     done <<EOF
 $(include_roots)
 EOF
-    "$bin" "$@" -o "$out"
-    grep -F -x "headers = $_headers_line" "$out" >/dev/null || die "$_package def is missing headers = $_headers_line (got $(grep '^headers = ' "$out"))"
-    grep -F -x "package = $_package" "$out" >/dev/null || die "$_package def is missing package = $_package"
-    grep -F -x "linkerOpts = $_link" "$out" >/dev/null || die "$_package def is missing linkerOpts = $_link"
-    "$bin" "$@" -o "$out" --check
-    tampered="$work/$_package.tampered.def"
-    cp "$out" "$tampered"
-    printf '\n# stale\n' >> "$tampered"
-    _status=0
-    "$bin" "$@" -o "$tampered" --check >/dev/null 2>&1 || _status=$?
-    [ "$_status" -eq 1 ] || die "tampered $_package def: --check exited $_status, expected 1"
-    printf 'library %s\n' "$_package"
+    printf '{"contract_version":1,"base_dir":"%s","name":"%s","output":"gen","platforms":{"linux":{"driver":"c","headers":["%s"],"compiler_options":[%s]}}}\n' \
+        "$work" "$1" "$2" "$_options"
+}
+
+check_library() {
+    _header_rel=$1
+    _name=$2
+    header=$(find_header "$_header_rel") || die "header not found: $_header_rel (install the library's development package)"
+    out="$work/$_name.json"
+    request "$_name" "$header" | "$bin" --worker > "$out" || die "$_name: worker exited $?"
+    grep -F "\"path\":\"gen/linux/$_name.def\"" "$out" >/dev/null || die "$_name: no gen/linux/$_name.def in the response"
+    grep -F "headers = $_header_rel\\n" "$out" >/dev/null || die "$_name: def is missing headers = $_header_rel"
+    grep -F "package = $_name\\n" "$out" >/dev/null || die "$_name: def is missing package = $_name"
+    grep -F '"diagnostics":[]' "$out" >/dev/null || die "$_name: unexpected diagnostics: $(cat "$out")"
+    printf 'library %s\n' "$_name"
 }
 
 parse_error_exits_4() {
     _status=0
-    "$bin" "$fixtures/parse_error/broken.h" -o "$work/broken.def" >/dev/null 2>&1 || _status=$?
+    request broken "$fixtures/parse_error/broken.h" | "$bin" --worker > "$work/broken.json" 2>/dev/null || _status=$?
     [ "$_status" -eq 4 ] || die "parse_error fixture exited $_status, expected 4"
+    grep -F '"files":[]' "$work/broken.json" >/dev/null || die "parse_error response carries files"
     printf 'parse_error\n'
 }
 
-golden_fixtures
-check_library zlib.h zlib -lz zlib.h
-check_library sqlite3.h sqlite3 -lsqlite3 sqlite3.h
-check_library curl/curl.h curl -lcurl curl/curl.h
+bad_request_exits_2() {
+    _status=0
+    printf '{}' | "$bin" --worker > "$work/bad.json" 2>/dev/null || _status=$?
+    [ "$_status" -eq 2 ] || die "empty request exited $_status, expected 2"
+    printf 'bad_request\n'
+}
+
+check_library zlib.h zlib
+check_library sqlite3.h sqlite3
+check_library curl/curl.h curl
 parse_error_exits_4
+bad_request_exits_2
 printf 'smoke checks passed\n'

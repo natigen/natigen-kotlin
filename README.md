@@ -102,6 +102,11 @@ Targets: `macosArm64`, `linuxX64`, `linuxArm64` (all cross-compile from macOS; `
 
 ## Use
 
+> natigen-kotlin has no command line any more: the options and the natigen.toml file described
+> in this section belong to the generator's internal CLI layer, which is not reachable from main
+> (see Worker mode above). The only extra argument of the binary is --version, used by the
+> installer and the Homebrew formula.
+
 Use [documented bindings](docs/header-documentation.md) to expose header comments as KDoc in
 a separate Kotlin source facade, or JavaDoc in the JVM backend.
 
@@ -209,7 +214,7 @@ Diagnostics are printed to stderr as `file:line:column: error: message`.
 
 ```sh
 gradle macosArm64Test           # or linuxX64Test: unit and golden tests
-gradle :e2e:macosArm64Test      # zlib, sqlite3, libcurl: natigen -> cinterop -> calls from Kotlin, then --check
+gradle :e2e:macosArm64Test      # zlib, sqlite3, libcurl: worker request -> .def -> cinterop -> calls from Kotlin
 ```
 
 Golden fixtures live in `fixtures/<case>/`: the headers, an `args` file and the expected

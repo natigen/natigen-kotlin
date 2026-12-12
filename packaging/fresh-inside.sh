@@ -23,7 +23,7 @@ sh /src/packaging/install.sh install > /tmp/install.out 2> /tmp/install.err || s
 grep -q 'does not bundle libclang' /tmp/install.err
 [ -x "$NATIGEN_INSTALL_DIR/natigen" ]
 status=0
-"$NATIGEN_INSTALL_DIR/natigen" /src/fixtures/functions/functions.h -o /tmp/functions.def >/dev/null 2>/tmp/probe.err || status=$?
+printf '{"contract_version":1,"base_dir":"/tmp","name":"functions","output":"gen","platforms":{"linux":{"driver":"c","headers":["/src/fixtures/functions/functions.h"]}}}\n' | "$NATIGEN_INSTALL_DIR/natigen" --worker >/tmp/probe.json 2>/tmp/probe.err || status=$?
 [ "$status" -eq 5 ] || {
     printf 'fresh container: natigen exited %s without libclang, expected 5\n' "$status" >&2
     exit 1
