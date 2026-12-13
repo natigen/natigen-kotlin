@@ -25,7 +25,7 @@ data class Sysroot(val path: String?, val source: String, val warning: String? =
  * 4. A Linux target that is not the host: the sysroot Kotlin/Native itself uses for that target,
  *    from `~/.konan/dependencies` (or `$KONAN_DATA_DIR/dependencies`), newest first. cinterop
  *    parses against the same headers.
- * 5. A Windows target that is not the host: the MinGW-w64 sysroot Kotlin/Native itself uses for
+ * 5. A non-MSVC Windows target that is not the host: the MinGW-w64 sysroot Kotlin/Native itself uses for
  *    `mingwX64`, from `~/.konan/dependencies/msys2-mingw-w64-x86_64-*` (or
  *    `$KONAN_DATA_DIR/dependencies`), newest first. It carries the Win32 API headers (`windows.h`,
  *    `winuser.h`, ...) that cinterop parses for `mingwX64`. Only x86_64 exists: Kotlin/Native has
@@ -50,11 +50,17 @@ class SysrootResolver(
             return Sysroot(it, "--sysroot")
         }
         flags.sysroot?.let { return Sysroot(it, "-isysroot in the compiler flags") }
-        val triple = (target ?: flags.target)?.let(TargetTriple::parse)
+        val effectiveTarget = target ?: flags.target
+        val triple = effectiveTarget?.let(TargetTriple::parse)
         if (triple?.isApple ?: (host.os == HostOs.MACOS)) return apple(triple)
         val isHost = triple != null && triple.arch == host.arch && host.sameOs(triple)
         if (triple != null && triple.os == TargetOs.LINUX && !isHost) return kotlinNativeLinux(triple)
-        if (triple != null && triple.os == TargetOs.WINDOWS && !isHost) return kotlinNativeMingw(triple)
+        if (triple != null && triple.os == TargetOs.WINDOWS && !isHost) {
+            if (effectiveTarget.substringAfterLast('-').matches(MSVC_ENVIRONMENT)) {
+                return Sysroot(null, "explicit MSVC target", "pass --sysroot or supply Microsoft SDK include paths for MSVC")
+            }
+            return kotlinNativeMingw(triple)
+        }
         return Sysroot(null, "host headers")
     }
 
@@ -131,6 +137,7 @@ class SysrootResolver(
 
         /** The clang triple of Kotlin/Native's `mingwX64` target. */
         const val MINGW_TRIPLE = "x86_64-w64-mingw32"
+        private val MSVC_ENVIRONMENT = Regex("msvc[0-9.]*")
         private const val MINGW_ARCH = "x86_64"
         private const val MINGW_SYSROOT_PREFIX = "msys2-mingw-w64-x86_64-"
 
