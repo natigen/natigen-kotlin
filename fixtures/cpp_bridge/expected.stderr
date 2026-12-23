@@ -1,0 +1,6 @@
+exit: 0
+$CASE/include/shapes.hpp:94:7: warning: C++ class template 'shapes::Box' is not bridged: name the instantiations you need in a header, e.g. 'using Name = Box<int>;'
+$CASE/include/shapes.hpp:120:3: warning: C++ function template 'shapes::identity' is not bridged: C has no templates; add a function that calls it
+$CASE/include/shapes.hpp:63:10: warning: C++ operator 'shapes::Square::operator==' is not bridged: it has no C name; add a named function that calls it
+$CASE/include/shapes.hpp:115:6: warning: C++ function 'shapes::print' is not bridged: type 'std::ostream' has no C form
+$CASE/include/shapes.hpp:116:5: warning: C++ function 'shapes::log' is not bridged: it takes variable arguments

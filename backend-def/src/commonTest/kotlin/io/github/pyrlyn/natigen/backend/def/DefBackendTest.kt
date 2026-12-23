@@ -1,9 +1,11 @@
 package io.github.pyrlyn.natigen.backend.def
 
 import io.github.pyrlyn.natigen.backend.BackendConfig
+import io.github.pyrlyn.natigen.bridge.Bridge
 import io.github.pyrlyn.natigen.backend.HostFlags
 import io.github.pyrlyn.natigen.model.CppDeclaration
 import io.github.pyrlyn.natigen.model.CppKind
+import io.github.pyrlyn.natigen.model.Language
 import io.github.pyrlyn.natigen.model.FloatingKind
 import io.github.pyrlyn.natigen.model.FunctionDecl
 import io.github.pyrlyn.natigen.model.Header
@@ -87,6 +89,29 @@ class DefBackendTest {
         val diagnostic = backend.validate(model, BackendConfig("a.def", emptyMap())).single()
         assertEquals(Severity.ERROR, diagnostic.severity)
         assertTrue(diagnostic.render().startsWith("/lib/a.h:1:1: error: C++ class 'Widget' is not supported"), diagnostic.render())
+    }
+
+    @Test
+    fun aBridgeReplacesTheHeadersAndItsCppGetsAFileOfItsOwn() {
+        fun bridge(line: String) = Bridge(listOf(line), emptyList(), emptyList(), emptyList(), emptyList())
+        val cpp = model { it.copy(language = Language.CPP, compilerOptions = listOf("-std=c++17"), bridge = bridge("int f(void);")) }
+        val objc = model {
+            it.copy(
+                language = Language.OBJCPP,
+                compilerOptions = listOf("-std=c++17", "-DX"),
+                cppDeclarations = listOf(CppDeclaration("Widget", CppKind.CLASS, HERE)),
+                bridge = bridge("@class Kit;"),
+                cppModel = cpp,
+            )
+        }
+        val config = BackendConfig("gen/kit.def", mapOf(DefBackend.PACKAGE to listOf("a.kit")))
+        assertEquals(emptyList(), backend.validate(objc, config))
+        val (first, second) = backend.generate(objc, config)
+        assertEquals("gen/kit.def" to "gen/kit_cpp.def", first.path to second.path)
+        assertTrue("language = Objective-C\n" in first.content && "compilerOpts = -DX\n" in first.content, first.content)
+        assertTrue(first.content.endsWith("---\n@class Kit;\n"), first.content)
+        assertTrue("package = a.kit.cpp\ncompilerOpts = -std=c++17\n" in second.content, second.content)
+        assertTrue(second.content.endsWith("---\n#include <a.h>\nint f(void);\n"), second.content)
     }
 
     @Test

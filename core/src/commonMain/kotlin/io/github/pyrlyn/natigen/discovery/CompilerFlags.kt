@@ -12,6 +12,9 @@ class CompilerFlags(val flags: List<String>) {
 
     val target: String? get() = (values(TARGET) + values(TARGET_LONG)).lastOrNull()
 
+    /** [flags] without the ones clang accepts for C++ only and rejects in an Objective-C `.def`. */
+    val withoutCpp: List<String> get() = flags.filterNot { it.startsWith("-std=c++") || it.startsWith("-std=gnu++") || it.startsWith("-stdlib=") }
+
     private fun values(flag: String): List<String> {
         val result = mutableListOf<String>()
         var i = 0

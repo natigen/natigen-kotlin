@@ -82,6 +82,28 @@ class WorkerTest {
     }
 
     @Test
+    fun cppHeadersAndTheLanguageOptionChooseTheLanguage() {
+        fun language(driver: String, header: String, options: String = ""): Pair<Language?, List<String>> {
+            var seen: io.github.pyrlyn.natigen.Invocation? = null
+            val w = Worker { seen = it; Generated(0, emptyList(), emptyList()) }
+            assertEquals(0, run(request("""{"macos":{"driver":"$driver","headers":["$header"],"compiler_options":[$options]}}"""), w).first)
+            return (seen ?: fail("not called")).let { it.language to it.compilerOptions }
+        }
+        assertEquals(Language.OBJCPP to emptyList(), language("objc", "a.hh"))
+        assertEquals(Language.OBJCPP to listOf("-DX"), language("objc", "a.h", """"-x","objective-c++","-DX""""))
+        assertEquals(Language.CPP to listOf("-DX"), language("c", "a.h", """"-DX","-xc++-header""""))
+        assertEquals(null to emptyList(), language("c", "a.hpp"), "the generator detects C++ by itself")
+    }
+
+    @Test
+    fun wrapperOffKeepsCppOutOfTheResult() {
+        val seen = mutableListOf<Boolean>()
+        val w = Worker { seen += it.bridge; Generated(0, emptyList(), emptyList()) }
+        for (field in listOf("", ""","wrapper":"auto"""", ""","wrapper":"off"""")) run(request("""{"linux":{"driver":"c","headers":["a.hpp"]$field}}"""), w)
+        assertEquals(listOf(true, true, false), seen)
+    }
+
+    @Test
     fun badRequestsExitTwo() {
         val cases = mapOf(
             "invalid json" to "{",
@@ -100,6 +122,8 @@ class WorkerTest {
             "unknown driver" to request("""{"linux":{"driver":"rust","headers":["a.h"]}}"""),
             "unknown platform field" to request("""{"linux":{"driver":"c","headers":["a.h"],"color":"red"}}"""),
             "headers not strings" to request("""{"linux":{"driver":"c","headers":[1]}}"""),
+            "unknown wrapper" to request("""{"linux":{"driver":"c","headers":["a.h"],"wrapper":"yes"}}"""),
+            "objc reads C++" to request("""{"macos":{"driver":"objc","headers":["a.h"],"compiler_options":["-xc++"]}}"""),
             "no headers" to request("""{"linux":{"driver":"c"}}"""),
             "deep nesting" to "[".repeat(10_000),
             "huge garbage" to "x".repeat(4 shl 20),
@@ -120,6 +144,9 @@ class WorkerTest {
             "facade" to request("""{"linux":{"driver":"c","headers":["a.h"]}}""", extra = "\"facade\":{\"library\":\"lib/z.dart\"},"),
             "fixups" to request("""{"linux":{"driver":"c","headers":["a.h"]}}""", extra = "\"fixups\":[],"),
             "verify" to request("""{"linux":{"driver":"c","headers":["a.h"]}}""", extra = "\"verify\":{},"),
+            "wrapper" to request("""{"linux":{"driver":"c","headers":["a.h"],"wrapper":"only"}}"""),
+            "wrapper is not supported" to request("""{"linux":{"driver":"jvm","headers":["a.h"],"wrapper":"off"}}"""),
+            "language" to request("""{"linux":{"driver":"c","headers":["a.h"],"compiler_options":["-x","cuda"]}}"""),
             "no driver" to request("""{"linux":{"headers":["a.h"]}}"""),
         )
         for ((name, input) in cases) {

@@ -73,5 +73,5 @@ left out by cinterop and not reported.
 - Availability and deprecation are reported, not written into the bindings: a `.def` file has no
   place for them.
 - A block that takes or returns a type cinterop cannot bind is typed `Any?`.
-- Objective-C++ headers are not supported.
+- Objective-C++ headers work differently; see [cpp.md](cpp.md).
 - The `jvm` backend does not bind Objective-C.

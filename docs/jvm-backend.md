@@ -93,7 +93,7 @@ does. Fields in packed records that are not naturally aligned get accessors with
 
 Consistent with the other backends, problems are printed to stderr as `file:line:column: severity: message`.
 
-- C++ classes, templates and other C++ constructs are **errors** (exit code 3), as in `def`.
+- C++ classes, templates and other C++ constructs are **errors** (exit code 3); only `def` binds them.
 - A function whose result or parameters use `long double` (except on Apple arm64, where it is
   `double`), `__int128`, an unknown typedef, or an incomplete or unreproducible record by value
   is **left out with a warning**.

@@ -3,7 +3,6 @@ package io.github.pyrlyn.natigen.backend.def
 import io.github.pyrlyn.natigen.model.ApiModel
 import io.github.pyrlyn.natigen.model.Availability
 import io.github.pyrlyn.natigen.model.Diagnostic
-import io.github.pyrlyn.natigen.model.Language
 import io.github.pyrlyn.natigen.model.NamedKind
 import io.github.pyrlyn.natigen.model.OsVersion
 import io.github.pyrlyn.natigen.model.Severity
@@ -21,7 +20,7 @@ internal object ObjCDiagnostics {
     private class Api(val name: String, val availability: Availability)
 
     fun of(model: ApiModel): List<Diagnostic> {
-        if (model.language != Language.OBJC) return emptyList()
+        if (!model.language.isObjC) return emptyList()
         val deploymentTarget = OsVersion.ofTarget(model.target)
         return buildList {
             for (declaration in model.objcDeclarations.filterNot { it.availability.unavailable }) {

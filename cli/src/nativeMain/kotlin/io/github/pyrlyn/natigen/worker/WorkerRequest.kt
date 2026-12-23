@@ -4,6 +4,7 @@ import io.github.pyrlyn.natigen.ExitCode
 import io.github.pyrlyn.natigen.Invocation
 import io.github.pyrlyn.natigen.clang.SysrootResolver
 import io.github.pyrlyn.natigen.discovery.CompilerFlags
+import io.github.pyrlyn.natigen.discovery.HeaderDiscovery
 import io.github.pyrlyn.natigen.model.Language
 
 /** A request the worker refuses, with the contract exit code to answer it with. */
@@ -28,7 +29,7 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
             "driver", "inherit", "headers", "compiler_options", "sysroot", "framework_paths", "xml", "deps",
             "include", "compile_sdk", "module", "sources", "kotlin", "wrapper", "build",
         )
-        val SUPPORTED_PLATFORM_FIELDS = setOf("driver", "headers", "compiler_options", "sysroot", "framework_paths")
+        val SUPPORTED_PLATFORM_FIELDS = setOf("driver", "headers", "compiler_options", "sysroot", "framework_paths", "wrapper")
         val UNSUPPORTED_TOP_LEVEL = listOf("facade", "fixups", "verify")
 
         /**
@@ -49,6 +50,8 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
 
         /** natigen-kotlin's backend for each driver it supports, and the generated file's extension. */
         val BACKENDS = mapOf("c" to ("def" to ".def"), "objc" to ("def" to ".def"), "jvm" to ("jvm" to ".java"))
+
+        private val WRAPPERS = listOf("auto", "off", "only")
 
         private val BAD = ExitCode.USAGE.code
         private val UNSUPPORTED = ExitCode.UNSUPPORTED.code
@@ -99,11 +102,13 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
             (entry.keys - SUPPORTED_PLATFORM_FIELDS).firstOrNull()?.let {
                 throw RequestException(UNSUPPORTED, "$at.$it is not supported by natigen-kotlin")
             }
+            val wrapper = wrapper(entry, driver, at)
             val headers = strings(entry, "headers", at)
             if (headers.isEmpty()) throw RequestException(BAD, "$at.headers: driver $driver needs at least one header")
             val resolve = { p: String -> if (isAbsolute(p)) p else "$baseDir/$p" }
             val frameworks = strings(entry, "framework_paths", at).map { "-F" + resolve(it) }
-            val compilerOptions = frameworks + strings(entry, "compiler_options", at)
+            val (language, options) = language(strings(entry, "compiler_options", at), driver, at)
+            val compilerOptions = frameworks + options
             val target = if (CompilerFlags(compilerOptions).target != null) null else (if (objc) OBJC_TARGETS else PLATFORM_TARGETS)[platform]
             val sysroot = entry["sysroot"]?.let { it as? String ?: throw RequestException(BAD, "$at.sysroot must be a string") }
             return Job(
@@ -115,14 +120,41 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
                     compilerOptions = compilerOptions,
                     target = target,
                     libclang = null,
-                    language = if (objc) Language.OBJC else null,
+                    language = language ?: when {
+                        !objc -> null
+                        HeaderDiscovery.detectLanguage(headers) == Language.CPP -> Language.OBJCPP
+                        else -> Language.OBJC
+                    },
                     include = emptyList(),
                     exclude = emptyList(),
                     check = false,
                     backendOptions = emptyMap(),
                     sysroot = sysroot?.let(resolve),
+                    bridge = wrapper,
                 ),
             )
+        }
+
+        /** Whether C++ is bound through a generated C shim, which is the default. */
+        private fun wrapper(entry: Map<*, *>, driver: String, at: String): Boolean = when (val value = entry["wrapper"]) {
+            null -> true
+            !in WRAPPERS -> throw RequestException(BAD, "$at.wrapper: expected ${WRAPPERS.joinToString(", ")}, got '$value'")
+            "only" -> throw RequestException(UNSUPPORTED, "$at.wrapper: 'only' is not supported by natigen-kotlin (supported: auto, off)")
+            else -> if (driver == "jvm") throw RequestException(UNSUPPORTED, "$at.wrapper is not supported by natigen-kotlin for driver jvm") else value == "auto"
+        }
+
+        /**
+         * Takes `-x LANGUAGE` out of [options]: it is how a request says that a `.h` header is C++,
+         * and cinterop learns the language from its own key.
+         */
+        private fun language(options: List<String>, driver: String, at: String): Pair<Language?, List<String>> {
+            val index = options.indexOfLast { it.startsWith("-x") }
+            if (index < 0) return null to options
+            val glued = options[index].removePrefix("-x")
+            val id = glued.ifEmpty { options.getOrNull(index + 1) }
+            val language = Language.entries.firstOrNull { it.id == id?.removeSuffix("-header") } ?: throw RequestException(UNSUPPORTED, "$at.compiler_options: language '$id' is not supported")
+            if (language.isObjC != (driver == "objc")) throw RequestException(BAD, "$at.compiler_options: driver $driver cannot read language '$id'")
+            return language to options.filterIndexed { i, _ -> i != index && !(glued.isEmpty() && i == index + 1) }
         }
 
         private fun string(doc: Map<*, *>, key: String): String =

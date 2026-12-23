@@ -64,7 +64,7 @@ data class Typedef(override val name: String, val target: TypeRef, override val 
 /** An object-like macro; function-like macros are not collected. [body] is its tokens joined by spaces. */
 data class Macro(override val name: String, val body: String, override val location: SourceLocation, override val documentation: Documentation? = null) : Declaration
 
-/** A C++ construct found in the headers that natigen does not bind in Phase 1. */
+/** A C++ construct that C cannot express; only a backend with a [io.github.pyrlyn.natigen.bridge.Bridge] can bind it. */
 data class CppDeclaration(
     override val name: String,
     val kind: CppKind,

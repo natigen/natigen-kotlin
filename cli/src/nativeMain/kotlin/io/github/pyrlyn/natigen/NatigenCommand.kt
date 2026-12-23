@@ -35,6 +35,8 @@ data class Invocation(
     /** The natigen.toml that was read, or null. */
     val configFile: String? = null,
     val doctor: Boolean = false,
+    /** Bind C++ through a generated C shim; when false, C++ is refused. */
+    val bridge: Boolean = true,
 )
 
 /** The values given on the command line itself, before natigen.toml fills the gaps. Empty lists mean "not given". */
@@ -78,7 +80,7 @@ class NatigenCommand(private val registry: BackendRegistry, private val console:
     private val target by option("--target", help = "clang target triple to parse for (default: the host)", metavar = "TRIPLE")
     private val sysroot by option("--sysroot", help = "System headers to parse against (default: chosen for the target, see --doctor)", metavar = "DIR")
     private val libclang by option("--libclang", help = "Path to libclang or its directory", metavar = "PATH")
-    private val language by option("--language", help = "Parse as C, C++ or Objective-C (default: C++ only for .hpp/.hh/.hxx inputs)")
+    private val language by option("--language", help = "Parse as C, C++, Objective-C or Objective-C++ (default: C++ only for .hpp/.hh/.hxx inputs)")
         .choice(Language.entries.associateBy { it.id })
     private val include by option("--include", help = "Glob of headers to take from input directories (default: *.h *.hh *.hpp *.hxx)", metavar = "GLOB").multiple()
     private val exclude by option("--exclude", help = "Glob of headers to skip in input directories", metavar = "GLOB").multiple()

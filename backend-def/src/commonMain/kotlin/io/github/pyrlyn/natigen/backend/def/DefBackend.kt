@@ -4,19 +4,23 @@ import io.github.pyrlyn.natigen.backend.Backend
 import io.github.pyrlyn.natigen.backend.BackendConfig
 import io.github.pyrlyn.natigen.backend.BackendOption
 import io.github.pyrlyn.natigen.backend.GeneratedFile
+import io.github.pyrlyn.natigen.bridge.Bridge
 import io.github.pyrlyn.natigen.discovery.CompilerFlags
 import io.github.pyrlyn.natigen.discovery.FrameworkHeader
 import io.github.pyrlyn.natigen.model.ApiModel
 import io.github.pyrlyn.natigen.model.Diagnostic
 import io.github.pyrlyn.natigen.model.FunctionDecl
 import io.github.pyrlyn.natigen.model.HeaderRole
-import io.github.pyrlyn.natigen.model.Language
 import io.github.pyrlyn.natigen.model.NamedKind
 import io.github.pyrlyn.natigen.model.Severity
 import io.github.pyrlyn.natigen.model.TypeRef
 import io.github.pyrlyn.natigen.text.Suggestions
 
-/** Writes a `.def` file for Kotlin/Native cinterop, which binds C and Objective-C only, so C++ constructs are errors. */
+/**
+ * Writes a `.def` file for Kotlin/Native cinterop, which binds C and Objective-C only. C++ reaches it
+ * through the C functions of [ApiModel.bridge], written into the body of the file; without a bridge
+ * C++ constructs are errors.
+ */
 class DefBackend : Backend {
     override val id: String = "def"
 
@@ -41,7 +45,9 @@ class DefBackend : Backend {
                 add(Diagnostic(Severity.WARNING, "function '${function.name}' has documentation but no safe Kotlin facade mapping; raw binding unchanged", function.location))
             }
         }
-        for (declaration in model.cppDeclarations) {
+        val bridge = model.bridge
+        if (bridge != null) addAll(bridge.diagnostics + model.cppModel?.bridge?.diagnostics.orEmpty())
+        for (declaration in if (bridge == null) model.cppDeclarations else emptyList()) {
             val message = "${declaration.kind.description} '${declaration.name}' is not supported: cinterop binds C only; " +
                 "expose it through an extern \"C\" API or parse the header as C with --language c"
             add(Diagnostic(Severity.ERROR, message, declaration.location))
@@ -57,6 +63,8 @@ class DefBackend : Backend {
                 add(Diagnostic(Severity.WARNING, "--$option: cinterop knows no platform '$platform' and will ignore its flags$hint"))
             }
         }
+        // A bridge leaves out what cannot be bound and says so itself.
+        if (bridge != null) return@buildList
         addAll(ObjCDiagnostics.of(model))
         for (function in unbindable(model)) {
             add(Diagnostic(Severity.WARNING, "function '${function.name}' uses a type cinterop cannot bind; added to excludedFunctions", function.location))
@@ -68,7 +76,11 @@ class DefBackend : Backend {
         val namedEnums = model.enums.filter { it.name.isNotEmpty() && it.constants.isNotEmpty() }
         val (flagEnums, plainEnums) = namedEnums.partition(EnumStyle::isFlagSet)
         val (forcedIncludes, compilerOptions) = splitForcedIncludes(model.compilerOptions)
-        val objc = model.language == Language.OBJC
+        val objc = model.language.isObjC
+        model.bridge?.let { bridge ->
+            return listOf(GeneratedFile(config.output, bridged(model, bridge, packageName(model, config), config))) +
+                listOfNotNull(cppFile(model, config))
+        }
         val def = DefFile(
             language = "Objective-C".takeIf { objc },
             headers = forcedIncludes + projectHeaders.filter { it.role == HeaderRole.INPUT }.map { it.includeName },
@@ -96,6 +108,49 @@ class DefBackend : Backend {
                 "markdown" -> add(GeneratedFile(config.output + ".md", ApiDocumentation.write(model, def.excludedFunctions.toSet())))
             }
         }
+    }
+
+    /**
+     * The headers go into the body: cinterop would try to bind the C++ in `headers`. A filter that
+     * matches no header keeps their declarations out, and the shim repeats what C can use as it is.
+     */
+    private fun bridged(model: ApiModel, bridge: Bridge, packageName: String, config: BackendConfig): String {
+        val objc = model.language.isObjC
+        val (forcedIncludes, options) = splitForcedIncludes(model.compilerOptions)
+        val includes = forcedIncludes + model.headers.filter { it.role == HeaderRole.INPUT }.map { it.includeName }
+        val (flagEnums, plainEnums) = bridge.enums.filter { it.constants.isNotEmpty() }.partition { bridge.flagEnums?.contains(it.name) ?: EnumStyle.isFlagSet(it) }
+        val platformOptions = platformFlags(config.all(PLATFORM_COMPILER_OPT))
+        val libraryFamilies = if (objc) emptyList() else APPLE_FAMILIES
+        val def = DefFile(
+            language = if (objc) "Objective-C" else "C++",
+            headers = emptyList(),
+            headerFilter = listOf(NO_HEADERS),
+            packageName = packageName,
+            compilerOptions = if (objc) CompilerFlags(options).withoutCpp else options,
+            platformCompilerOptions = withHost(
+                (platformOptions.keys + libraryFamilies).associateWith { (if (it in libraryFamilies) LIBCXX else emptyList()) + platformOptions[it].orEmpty() },
+                config.hostFlags.platform,
+                config.hostFlags.compilerOptions,
+            ),
+            linkerOptions = config.all(LINKER_OPT) + if (objc) frameworkOptions(model) else emptyList(),
+            platformLinkerOptions = withHost(platformFlags(config.all(PLATFORM_LINKER_OPT)), config.hostFlags.platform, config.hostFlags.linkerOptions),
+            staticLibraries = config.all(STATIC_LIBRARY).distinct().sorted(),
+            libraryPaths = config.all(LIBRARY_PATH).distinct(),
+            excludedFunctions = config.all(EXCLUDE_FUNCTION).distinct().sorted(),
+            strictEnums = plainEnums.map { it.name }.distinct().sorted(),
+            nonStrictEnums = flagEnums.map { it.name }.distinct().sorted(),
+            // Objective-C cannot read the Objective-C++ headers; the bridge repeats what they declare.
+            body = (if (objc) "" else includes.joinToString("") { "#include <$it>\n" }) + bridge.render(),
+        )
+        return DefWriter.write(def)
+    }
+
+    /** The C++ behind Objective-C++ headers, in a file and a package of its own next to the main one. */
+    private fun cppFile(model: ApiModel, config: BackendConfig): GeneratedFile? {
+        val cpp = model.cppModel ?: return null
+        val bridge = cpp.bridge ?: return null
+        val path = config.output.removeSuffix(DEF_EXTENSION) + "_cpp$DEF_EXTENSION"
+        return GeneratedFile(path, bridged(cpp, bridge, packageName(model, config) + ".cpp", config))
     }
 
     /** Links the frameworks the input headers belong to, found where the headers were. */
@@ -145,7 +200,7 @@ class DefBackend : Backend {
     /** Functions with a parameter or result type that cinterop rejects, seen through typedef chains. */
     private fun unbindable(model: ApiModel): List<FunctionDecl> = model.functions.filter { function ->
         (function.parameters.map { it.type } + function.result).any {
-            if (model.language == Language.OBJC) ObjCDiagnostics.isDropped(it, model) else unsupported(it, model, mutableSetOf())
+            if (model.language.isObjC) ObjCDiagnostics.isDropped(it, model) else unsupported(it, model, mutableSetOf())
         }
     }
 
@@ -172,6 +227,12 @@ class DefBackend : Backend {
 
     companion object {
         private const val FORCED_INCLUDE = "-include"
+        private const val DEF_EXTENSION = ".def"
+        private const val NO_HEADERS = "natigen-shim-only"
+
+        /** cinterop does not look for the C++ standard library of an Apple SDK by itself. */
+        private val APPLE_FAMILIES = listOf("osx", "ios", "tvos", "watchos")
+        private val LIBCXX = listOf("-iwithsysroot", "/usr/include/c++/v1")
         const val PACKAGE = "package"
         const val LINKER_OPT = "linker-opt"
         const val PLATFORM_COMPILER_OPT = "platform-compiler-opt"

@@ -19,6 +19,10 @@ object DefWriter {
         entry("excludedFunctions", def.excludedFunctions)
         entry("strictEnums", def.strictEnums)
         entry("nonStrictEnums", def.nonStrictEnums)
+        def.body?.let {
+            appendLine("---")
+            append(it)
+        }
     }
 
     private fun StringBuilder.entry(key: String, values: List<String>) {

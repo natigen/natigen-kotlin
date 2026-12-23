@@ -1,0 +1,4 @@
+include/Kit.hh
+--language=objective-c++
+--compiler-opt=-std=c++17
+--target=arm64-apple-macos12.0

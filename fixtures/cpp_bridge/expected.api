@@ -1,0 +1,39 @@
+language c++
+header input shapes.hpp
+function shapes_each(typedef Callback callback, ptr<void> context) -> int @include/shapes.hpp:20
+function shapes_plain(ptr<const typedef Plain> plain) -> int @include/shapes.hpp:21
+function shapes_plain_make(int a) -> typedef Plain @include/shapes.hpp:22
+struct Plain { int a; double b } size=16 align=8 @include/shapes.hpp:18
+enum <anonymous> : unsigned int { SHAPES_A=3, SHAPES_B=4 } @include/shapes.hpp:15
+enum Color : unsigned int { Red=0, Green=5 } @include/shapes.hpp:14
+typedef Callback = ptr<fn(int, ptr<void>) -> int> @include/shapes.hpp:19
+typedef Plain = struct Plain @include/shapes.hpp:18
+macro SHAPES_LIMIT = 12 @include/shapes.hpp:11
+macro SHAPES_NAME = "shapes" @include/shapes.hpp:12
+c++ cxx_function version @include/shapes.hpp:25
+c++ scoped_enum Mode @include/shapes.hpp:29
+c++ namespace_member Flags @include/shapes.hpp:30
+c++ type_alias Id @include/shapes.hpp:31
+c++ namespace_member Node @include/shapes.hpp:33
+c++ class Point @include/shapes.hpp:34
+c++ namespace_member Node @include/shapes.hpp:35
+c++ namespace_member Packed @include/shapes.hpp:36
+c++ cxx_function scale @include/shapes.hpp:39
+c++ cxx_function scale @include/shapes.hpp:40
+c++ cxx_function scale @include/shapes.hpp:41
+c++ class Shape @include/shapes.hpp:44
+c++ class Square @include/shapes.hpp:52
+c++ class Locked @include/shapes.hpp:82
+c++ class_template Box @include/shapes.hpp:94
+c++ type_alias IntBox @include/shapes.hpp:106
+c++ cxx_function boxed @include/shapes.hpp:108
+c++ cxx_function make @include/shapes.hpp:109
+c++ cxx_function consume @include/shapes.hpp:110
+c++ cxx_function translate @include/shapes.hpp:111
+c++ cxx_function flip @include/shapes.hpp:112
+c++ cxx_function grow @include/shapes.hpp:113
+c++ cxx_function fail @include/shapes.hpp:114
+c++ cxx_function print @include/shapes.hpp:115
+c++ cxx_function log @include/shapes.hpp:116
+c++ namespace_member counter @include/shapes.hpp:117
+c++ function_template identity @include/shapes.hpp:120

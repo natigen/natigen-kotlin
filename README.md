@@ -1,7 +1,7 @@
 # natigen-kotlin
 
-natigen-kotlin is a natigen backend. It reads C and Objective-C headers (and C++ headers that expose
-an `extern "C"` API), parses them with libclang, and generates Kotlin/Native
+natigen-kotlin is a natigen backend. It reads C, C++, Objective-C and Objective-C++ headers,
+parses them with libclang, and generates Kotlin/Native
 [`cinterop`](https://kotlinlang.org/docs/native-definition-file.html) `.def` files or Java FFM
 bindings. It is a native binary with no JVM at runtime, and it has **no command line of its own**:
 [natigen-cli](https://github.com/natigen/natigen-cli) is the only natigen CLI and starts it as a
@@ -27,11 +27,13 @@ How the shared request maps onto natigen-kotlin:
 | --- | --- |
 | `platforms.<p>.driver: c` | `def` backend: `<output>/<p>/<name>.def` (package: `name`) |
 | `platforms.<p>.driver: objc` (`macos` and `ios` only) | `def` backend for Objective-C headers: `<output>/<p>/<name>.def` with `language = Objective-C`; see [docs/objective-c.md](docs/objective-c.md) |
+| C++ headers with driver `c`, Objective-C++ headers with driver `objc` | C functions around the C++ API in the body of the `.def`; Objective-C++ also gives `<name>_cpp.def`; see [docs/cpp.md](docs/cpp.md) |
+| `platforms.<p>.wrapper` | `auto` (default); `off` refuses C++ with exit 3; `only`, and any value with driver `jvm`, exit 3 |
 | `platforms.<p>.driver: jvm` | `jvm` backend: Java FFM bindings of the same C headers, `<output>/<p>/<name>.java` |
 | `headers`, `sysroot`, `framework_paths` (`-F`), `compiler_options` | Parsed with libclang; relative paths are resolved against `base_dir` |
 | driver `objc` on any other platform | exit 3 |
 | drivers `swift`, `winmd`, `dts`, `dbus` | exit 3, the diagnostic names the driver |
-| `include`, `deps`, `inherit`, `xml`, `compile_sdk`, `module`, `sources`, `kotlin`, `wrapper`, `build` | exit 3, the diagnostic names the field |
+| `include`, `deps`, `inherit`, `xml`, `compile_sdk`, `module`, `sources`, `kotlin`, `build` | exit 3, the diagnostic names the field |
 | `facade`, `fixups`, `verify` | exit 3, the diagnostic names the field |
 | unknown fields, wrong `contract_version`, invalid JSON, BOM | exit 2 |
 
@@ -139,7 +141,7 @@ natigen --doctor [options]
   --target=<triple>              parse for this clang target (default: host)
   --sysroot=<dir>                system headers to parse against (default: chosen for the target)
   --pkg-config=<name>            use an installed library's pkg-config flags; repeatable
-  --language=c|c++|objective-c   default: C++ only for .hpp/.hh/.hxx inputs
+  --language=c|c++|objective-c|objective-c++   default: C++ only for .hpp/.hh/.hxx inputs
   --include=<glob> --exclude=<glob>   filter headers found in input directories
   --libclang=<path>              libclang file or directory
   --check                        do not write; exit 1 if the output is missing or stale
@@ -209,7 +211,7 @@ natigen include/mylib -I include -o src/nativeInterop/cinterop/mylib.def --check
 | 0 | success |
 | 1 | `--check` found a missing or out-of-date output file |
 | 2 | invalid command line or `natigen.toml` |
-| 3 | the headers use constructs the backend cannot express (e.g. C++ classes) |
+| 3 | the headers use constructs the backend cannot express (e.g. C++ classes with the `jvm` backend) |
 | 4 | clang could not parse the headers |
 | 5 | libclang could not be found or loaded |
 | 6 | an input could not be read or an output could not be written |
@@ -221,7 +223,7 @@ Diagnostics are printed to stderr as `file:line:column: error: message`.
 
 ```sh
 gradle macosArm64Test           # or linuxX64Test: unit and golden tests
-gradle :e2e:macosArm64Test      # zlib, sqlite3, libcurl and an Objective-C framework: worker request -> .def -> cinterop -> calls from Kotlin
+gradle :e2e:macosArm64Test      # zlib, sqlite3, libcurl, C++, Objective-C and Objective-C++: worker request -> .def -> cinterop -> calls from Kotlin
 ```
 
 Golden fixtures live in `fixtures/<case>/`: the headers, an `args` file and the expected
@@ -240,13 +242,13 @@ backends that turn the model into files. Backends are pure: no file I/O, no libc
 
 ## Limitations
 
-- C and Objective-C only. C++ classes, templates, scoped enums, namespaces and functions with C++ linkage are
-  reported as errors with their location; nothing C++ is bound. C wrappers for C++ are planned
-  (Phase 2 in `PLAN.md`). For a `.hpp` whose C++ parts sit behind `#ifdef __cplusplus`, pass
-  `--language c`.
+- C++ is bound through generated C functions, so Kotlin sees functions and handles, not classes. What
+  has no C form (operators, templates nobody instantiates, `std::function`) is named in a warning;
+  see [`docs/cpp.md`](docs/cpp.md). For a `.hpp` whose C++ parts sit behind `#ifdef __cplusplus`,
+  pass `--language c`.
 - Backends: `def` (default, cinterop `.def` files) and `jvm` (Java source with JVM bindings through the
-  Foreign Function & Memory API, see [`docs/jvm-backend.md`](docs/jvm-backend.md)). `kotlin` and
-  `c-wrapper` are planned.
+  Foreign Function & Memory API, see [`docs/jvm-backend.md`](docs/jvm-backend.md)). `kotlin` is
+  planned.
 - Global variables are not part of the model; cinterop still binds them from the headers.
 - An `-I` outside the project (an SDK or system path) is written to `compilerOpts` as an
   absolute path, which ties that `.def` to the machine.

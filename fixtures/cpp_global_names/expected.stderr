@@ -1,0 +1,3 @@
+exit: 0
+$CASE/widgets.hpp:18:8: warning: C++ class template 'Box' is not bridged: name the instantiations you need in a header, e.g. 'using Name = Box<int>;'
+$CASE/widgets.hpp:23:3: warning: C++ function template 'identity' is not bridged: C has no templates; add a function that calls it
