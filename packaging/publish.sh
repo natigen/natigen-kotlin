@@ -13,7 +13,7 @@ sh "$script_dir/verify-tag.sh"
 out=$(sh "$script_dir/stage-release.sh" dist/parts dist/release)
 version=$(tr -d '[:space:]' < VERSION)
 tag="v$version"
-repo=${NATIGEN_REPO:-${GITHUB_REPOSITORY:-pyrlyn/natigen}}
+repo=${NATIGEN_REPO:-${GITHUB_REPOSITORY:-natigen/natigen-kotlin}}
 
 if [ "${NATIGEN_PUBLISH:-}" != 1 ]; then
     printf 'staged %s (NATIGEN_PUBLISH is not 1, not publishing)\n' "$out"

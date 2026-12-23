@@ -76,7 +76,7 @@ export NATIGEN_DIGEST_RETRIES=2
 export NATIGEN_DIGEST_SLEEP=0
 
 : > "$NATIGEN_GH_LOG"
-sh "$script_dir/publish-draft.sh" "$out" "v$version" "pyrlyn/natigen" >"$tmp/out" 2>"$tmp/err"
+sh "$script_dir/publish-draft.sh" "$out" "v$version" "natigen/natigen-kotlin" >"$tmp/out" 2>"$tmp/err"
 grep -q "published v$version" "$tmp/out" || fail "did not publish; $(cat "$tmp/out" "$tmp/err")"
 grep -q '^api ' "$NATIGEN_GH_LOG" && fail "digest check used the tags API, which hides drafts"
 grep -q 'release edit ' "$NATIGEN_GH_LOG" || fail "draft was not published"
@@ -86,7 +86,7 @@ grep -q 'release delete ' "$NATIGEN_GH_LOG" && fail "published release was delet
 export NATIGEN_FAKE_DIGEST=bad
 export NATIGEN_DIGEST_RETRIES=1
 status=0
-sh "$script_dir/publish-draft.sh" "$out" "v$version" "pyrlyn/natigen" >"$tmp/out" 2>"$tmp/err" || status=$?
+sh "$script_dir/publish-draft.sh" "$out" "v$version" "natigen/natigen-kotlin" >"$tmp/out" 2>"$tmp/err" || status=$?
 [ "$status" -ne 0 ] || fail "bad digest was published"
 grep -q 'release delete ' "$NATIGEN_GH_LOG" || fail "bad digest left the draft in place; $(cat "$tmp/err")"
 grep -q 'release edit ' "$NATIGEN_GH_LOG" && fail "bad digest cleared the draft flag"

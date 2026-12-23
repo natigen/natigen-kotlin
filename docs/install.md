@@ -31,18 +31,18 @@ Each archive contains a single file named `natigen`. `SHA256SUMS` in the same re
 archives. The tag workflow also publishes a GitHub artifact attestation for each archive. A
 release is created only after every target's smoke test, the checksums, and the attestations
 succeed. The commit that is built is the commit the tag points at, and the tag's version is the
-`VERSION` file (`v0.1.0` is version `0.1.0`).
+`VERSION` file (`v0.2.0` is version `0.2.0`).
 
 ## Install script
 
 ```sh
-curl -fsSL https://github.com/pyrlyn/natigen/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/natigen/natigen-kotlin/releases/latest/download/install.sh | sh
 ```
 
 A specific version, using the script from that release:
 
 ```sh
-curl -fsSL https://github.com/pyrlyn/natigen/releases/download/v0.1.0/install.sh | sh
+curl -fsSL https://github.com/natigen/natigen-kotlin/releases/download/v0.2.0/install.sh | sh
 ```
 
 The script:
@@ -71,10 +71,10 @@ install.sh uninstall   # removes the binary and the recorded version
 The release attaches `natigen.rb`. It depends on `llvm` and pins the checksum of each archive:
 
 ```sh
-brew install https://github.com/pyrlyn/natigen/releases/latest/download/natigen.rb
+brew install https://github.com/natigen/natigen-kotlin/releases/latest/download/natigen.rb
 ```
 
-That file is the formula for a tap. A tap repository `github.com/pyrlyn/homebrew-natigen` would
+That file is the formula for a tap. A tap repository `github.com/natigen/homebrew-natigen` would
 carry it at `Formula/natigen.rb`; the template in this repo is
 `packaging/homebrew/natigen.rb.tmpl`, filled in when the release is staged. Intel macOS is
 rejected with `depends_on arch: :arm64` inside the macOS block. Linux x86_64 and arm64 both have
@@ -87,7 +87,7 @@ the release checksum and, on public GitHub, the artifact attestation.
 
 ```sh
 brew install llvm          # or apt-get install libclang-18-dev
-mise use -g github:pyrlyn/natigen@0.1.0
+mise use -g github:natigen/natigen-kotlin@0.2.0
 ```
 
 libclang is not a mise dependency of that install. Install it yourself; natigen will say so if
@@ -96,10 +96,10 @@ it is missing.
 ## Check an archive yourself
 
 ```sh
-curl -fsSL -O https://github.com/pyrlyn/natigen/releases/download/v0.1.0/SHA256SUMS
-curl -fsSL -O https://github.com/pyrlyn/natigen/releases/download/v0.1.0/natigen-0.1.0-aarch64-apple-darwin.tar.gz
+curl -fsSL -O https://github.com/natigen/natigen-kotlin/releases/download/v0.2.0/SHA256SUMS
+curl -fsSL -O https://github.com/natigen/natigen-kotlin/releases/download/v0.2.0/natigen-0.2.0-aarch64-apple-darwin.tar.gz
 sha256sum -c SHA256SUMS --ignore-missing
-tar -xzf natigen-0.1.0-aarch64-apple-darwin.tar.gz
+tar -xzf natigen-0.2.0-aarch64-apple-darwin.tar.gz
 ./natigen --version
 ```
 
@@ -107,5 +107,5 @@ On macOS, `shasum -a 256 -c SHA256SUMS` checks the same file. `gh attestation ve
 signature GitHub recorded for that archive:
 
 ```sh
-gh attestation verify natigen-0.1.0-aarch64-apple-darwin.tar.gz --repo pyrlyn/natigen
+gh attestation verify natigen-0.2.0-aarch64-apple-darwin.tar.gz --repo natigen/natigen-kotlin
 ```
