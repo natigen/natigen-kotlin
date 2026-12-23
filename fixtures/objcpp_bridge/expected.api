@@ -1,0 +1,32 @@
+language objective-c++
+header input Kit.hh
+header project Engine.hpp
+function KitCount() -> long @include/Kit.hh:20
+struct Engine {  } size=1 align=1 @include/Engine.hpp:7
+struct KitSize { double width; double height } size=16 align=8 @include/Kit.hh:16
+enum KitDoor : long fixed { KitDoorOpen=1, KitDoorClosed=2 } @include/Kit.hh:15
+typedef KitHandler = block<fn(objc<NSString *>, long) -> void> @include/Kit.hh:17
+typedef KitSize = struct KitSize @include/Kit.hh:16
+macro KIT_LIMIT = 8 @include/Kit.hh:6
+c++ scoped_enum Mode @include/Engine.hpp:5
+c++ class Engine @include/Engine.hpp:7
+c++ cxx_function kitSecret @include/Kit.hh:21
+class Kit : NSObject @include/Kit.hh:31
+  @open: bool @include/Kit.hh:32
+  @mode: enum Mode @include/Kit.hh:33
+  @delegate: objc<id<KitDelegate>> @include/Kit.hh:34
+  @handler: typedef KitHandler @include/Kit.hh:35
+  -init() -> typedef instancetype unavailable @include/Kit.hh:36
+  -initWithEngine:(unsupported<const demo::Engine &>) -> typedef instancetype @include/Kit.hh:37
+  -replaceEngine:(struct Engine) -> void @include/Kit.hh:38
+  -size() -> typedef KitSize @include/Kit.hh:39
+  -door() -> enum KitDoor @include/Kit.hh:40
+  -first() -> objc<Item> @include/Kit.hh:41
+  +describe:(objc<NSString *>, ...) -> objc<NSString *> @include/Kit.hh:42
+category Kit(Cleaning) @include/Kit.hh:45
+  -clean() -> long @include/Kit.hh:46
+protocol KitDelegate <NSObject> @include/Kit.hh:25
+  -kit:didStart:(objc<Kit *>, ptr<struct Engine>) -> void @include/Kit.hh:26
+  @priority: long optional @include/Kit.hh:28
+class NSObject <NSObject> @include/Kit.hh:11
+protocol NSObject @include/Kit.hh:8

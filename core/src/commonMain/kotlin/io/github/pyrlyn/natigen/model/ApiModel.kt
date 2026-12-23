@@ -1,5 +1,7 @@
 package io.github.pyrlyn.natigen.model
 
+import io.github.pyrlyn.natigen.bridge.Bridge
+
 enum class HeaderRole {
     /** Named on the command line or found in an input directory. */
     INPUT,
@@ -21,6 +23,11 @@ enum class Language(val id: String) {
     C("c"),
     CPP("c++"),
     OBJC("objective-c"),
+    OBJCPP("objective-c++"),
+    ;
+
+    val isCpp: Boolean get() = this == CPP || this == OBJCPP
+    val isObjC: Boolean get() = this == OBJC || this == OBJCPP
 }
 
 /**
@@ -43,6 +50,12 @@ data class ApiModel(
     val macros: List<Macro>,
     val cppDeclarations: List<CppDeclaration>,
     val objcDeclarations: List<ObjCDeclaration> = emptyList(),
+    /** Set for C++ headers only. */
+    val cppApi: CppApi? = null,
+    /** The checked C or Objective-C view of the C++ parts; null when it was not asked for or not needed. */
+    val bridge: Bridge? = null,
+    /** The C++ headers behind Objective-C++ ones, which take a `.def` of their own: cinterop reads one language per file. */
+    val cppModel: ApiModel? = null,
 ) {
     fun typedef(name: String): Typedef? = typedefs.firstOrNull { it.name == name }
 }

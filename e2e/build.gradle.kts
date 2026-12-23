@@ -62,11 +62,13 @@ abstract class GenerateDef @Inject constructor(private val exec: ExecOperations)
         @Suppress("UNCHECKED_CAST")
         val files = response["files"] as List<Map<String, String>>
         val wanted = "gen/${platform.get()}/${libraryName.get()}.def"
+        // The extra lines go next to the package: a .def for C++ ends with C++ code.
+        val lines = listOf("package = ${packageName.get()}") + extraLines.get()
         val def = files.single { it["path"] == wanted }["content"]!!
-            .replace(Regex("(?m)^package = .*$"), "package = ${packageName.get()}")
+            .replace(Regex("(?m)^package = .*$")) { lines.joinToString("\n") }
         output.get().asFile.apply {
             parentFile.mkdirs()
-            writeText(def + extraLines.get().joinToString("") { it + "\n" })
+            writeText(def)
         }
     }
 }
@@ -135,6 +137,40 @@ kotlin {
                 extraOpts("-no-default-libs")
             }
         }
+        /** Binds the headers in `src/<directory>`. */
+        fun bind(name: String, packageName: String, directory: String, driver: String, header: String, requestName: String) {
+            val generate = tasks.register<GenerateDef>("generate${name.replaceFirstChar(Char::uppercase)}Def") {
+                dependsOn(":cli:linkDebugExecutable${hostTarget.replaceFirstChar(Char::uppercase)}")
+                inputs.dir(layout.projectDirectory.dir("src/$directory"))
+                worker.set(natigen)
+                libraryName.set(name)
+                platform.set(hostPlatform)
+                this.packageName.set(packageName)
+                request.set(
+                    """{"contract_version":1,"base_dir":"${layout.projectDirectory.dir("src/$directory").asFile.path}","name":"$requestName","output":"gen",""" +
+                        """"platforms":{"$hostPlatform":{"driver":"$driver","headers":["$header"],"compiler_options":["-std=c++17"]}}}""",
+                )
+                extraLines.set(emptyList())
+                output.set(layout.buildDirectory.file("natigen/$name.def"))
+            }
+            compilations.getByName("main").cinterops.create(name) {
+                definitionFile.set(generate.map { layout.buildDirectory.file("natigen/$name.def").get() })
+            }
+        }
+        /**
+         * Compiles the library behind those headers with the Kotlin/Native toolchain of the target.
+         * cinterop does that only in its legacy call mode, so it is a library apart from the bindings.
+         */
+        fun compile(name: String, source: String, options: List<String>) {
+            compilations.getByName("main").cinterops.create(name) {
+                definitionFile.set(layout.projectDirectory.file("src/native.def"))
+                packageName("e2e.native.$name")
+                extraOpts("-Xccall-mode", "indirect", "-Xcompile-source", layout.projectDirectory.file("src/$source").asFile.path)
+                for (option in options) extraOpts("-Xsource-compiler-option", option)
+            }
+        }
+        bind("shapes", "e2e.shapes", "cpp", "c", "shapes.hpp", "shapes")
+        compile("shapesLibrary", "cpp/shapes.cpp", listOf("-std=c++17"))
         if (isMacOs) {
             val frameworks = layout.buildDirectory.dir("objc")
             val buildKit = tasks.register<BuildFramework>("buildKitFramework") {
@@ -160,6 +196,10 @@ kotlin {
             compilations.getByName("main").cinterops.create("kit") {
                 definitionFile.set(generateKit.map { layout.buildDirectory.file("natigen/kit.def").get() })
             }
+            // Objective-C++ headers give two files: the Objective-C API and the C++ behind it.
+            bind("garage", "e2e.garage", "objcpp", "objc", "Garage.hh", "garage")
+            bind("garage_cpp", "e2e.garage.cpp", "objcpp", "objc", "Garage.hh", "garage")
+            compile("garageLibrary", "objcpp/Garage.mm", listOf("-std=c++17", "-fobjc-arc"))
         }
     }
     sourceSets {

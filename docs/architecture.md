@@ -98,10 +98,26 @@ write `MemoryLayout`s, and takes them from two places:
 The model keeps the target triple, so a `.java` file generated for one target is only valid for
 that data model. Generate per target when `long` or `long double` appears in the API.
 
+## C++ and Objective-C++
+
+`CppCollector` describes the C++ API as a `CppApi`. `CppBridge` in `:core` turns that into a `Bridge`:
+C types and `extern "C"` functions, one per line. `ObjCppCollector` builds a `Bridge` of plain
+Objective-C declarations instead. `ClangParser` compiles the bridge with libclang, drops the lines
+with errors and repeats until none is left, so a `.def` that is written is known to compile. The
+`def` backend puts the bridge after the `---` line.
+
+Three facts about cinterop shape the generated code:
+
+- It binds every function, struct and variable of the body, but no templates. The helper is therefore
+  a class template, which keeps it out of the Kotlin package.
+- It drops, without a word, a function whose own code names a template. The functions reach the
+  helper through an alias, `Natigen`.
+- `headerFilter = natigen-shim-only` matches no header, so only the body is bound.
+
 ## Limitations
 
-- C and Objective-C only. C++ classes, templates, namespaces, scoped enums and C++-linkage functions are
-  reported (exit 3), not bound. A C-wrapper backend for C++ is on the roadmap.
+- C++ goes through generated C functions; see [cpp.md](cpp.md) for what they cannot express. The `jvm`
+  backend refuses C++ (exit 3).
 - Global variables are not in the model. cinterop still binds them from the headers; the `jvm`
   backend does not.
 - System typedefs are not in the model. `jvm` knows the `<stdint.h>`/`<stddef.h>` ones by name
@@ -121,7 +137,7 @@ that data model. Generate per target when `long` or `long double` appears in the
 | --- | --- | --- |
 | Unit | Kotlin/Native test binaries per module | Detection orders with fake file systems for macOS, Linux and Windows layouts; config and settings; ABI tables; literals |
 | Golden | `fixtures/<case>/` through the real CLI and libclang | Byte-identical `.def`, `.java`, model dump and stderr, including negative cases (exit 2, 3, 4) |
-| End-to-end | `:e2e` | natigen output for zlib, sqlite3 and libcurl goes through cinterop and is called at run time, and on macOS so does an Objective-C framework built by the test; a second run with `--check` finds nothing to change |
+| End-to-end | `:e2e` | natigen output for zlib, sqlite3 and libcurl goes through cinterop and is called at run time, so does a C++ library, and on macOS an Objective-C framework and an Objective-C++ library built by the test; a second run with `--check` finds nothing to change |
 
 A run counts as passing on a platform only when the test binary ran on that platform. CI runs
 unit, golden and e2e tests on macOS arm64 and Linux x64, and the unit and golden test binaries on

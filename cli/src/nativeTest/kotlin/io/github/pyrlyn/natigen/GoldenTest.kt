@@ -18,6 +18,7 @@ import kotlin.test.fail
  * - `expected.java`: the generated Java source of the `jvm` backend. An `output` file in the case
  *   directory names the output file (e.g. `jvm_functions.java`), which picks the golden extension and
  *   the default class name; without it the output file is `<case>.def`;
+ * - `expected_cpp.def`: the second `.def`, with the C++ behind Objective-C++ headers;
  * - `expected.api`: the parsed model, when parsing succeeds;
  * - `expected.stderr`: the exit code and everything printed to stderr.
  *
@@ -38,7 +39,8 @@ class GoldenTest {
     private fun runCase(case: String, update: Boolean): List<String> {
         val outputName = readTextOrNull("$case/$OUTPUT_FILE")?.trim()?.ifEmpty { null } ?: "${case.substringAfterLast('/')}.def"
         val output = "$SystemTemporaryDirectory/natigen-golden/${case.substringAfterLast('/')}/$outputName"
-        if (SystemFileSystem.exists(Path(output))) SystemFileSystem.delete(Path(output))
+        val cppOutput = output.substringBeforeLast('.') + "_cpp.def"
+        for (stale in listOf(output, cppOutput)) if (SystemFileSystem.exists(Path(stale))) SystemFileSystem.delete(Path(stale))
         val arguments = readTextOrNull("$case/args").orEmpty().lines().filter { it.isNotBlank() }.map { argument ->
             if (!argument.startsWith("-") && SystemFileSystem.exists(Path("$case/$argument"))) "$case/$argument" else argument
         } + listOf("-o", output)
@@ -47,6 +49,7 @@ class GoldenTest {
         val exitCode = runNatigen(arguments, console)
         val actual = mutableMapOf("expected.stderr" to "exit: ${exitCode.code}\n${console.err}")
         readTextOrNull(output)?.let { actual[outputGolden(case)] = it }
+        readTextOrNull(cppOutput)?.let { actual["expected_cpp.def"] = it }
         apiDump(arguments, case)?.let { actual["expected.api"] = it }
 
         val normalized = actual.mapValues { it.value.replace(case, "\$CASE") }
@@ -80,7 +83,7 @@ class GoldenTest {
 
     private companion object {
         const val OUTPUT_FILE = "output"
-        val GOLDEN_FILES = listOf("expected.def", "expected.java", "expected.api", "expected.stderr")
+        val GOLDEN_FILES = listOf("expected.def", "expected_cpp.def", "expected.java", "expected.api", "expected.stderr")
     }
 }
 

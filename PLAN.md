@@ -13,7 +13,7 @@ Backend contract (in `:core`):
 
 ```kotlin
 interface Backend {
-    val id: String                      // "def", "kotlin", "c-wrapper", ...
+    val id: String                      // "def", "kotlin", ...
     fun options(): List<BackendOption>  // backend-specific CLI/config options
     fun validate(model: ApiModel, config: BackendConfig): List<Diagnostic>
     fun generate(model: ApiModel, config: BackendConfig): List<GeneratedFile> // path + content
@@ -23,8 +23,8 @@ interface Backend {
 - Input: the parsed, type-mapped `ApiModel` plus that backend's config. Output: generated files in the target format, plus diagnostics for anything it cannot express.
 - Backends are pure: no file I/O and no libclang calls; the CLI writes files, which keeps backends easy to golden-test.
 - Backends register in a `BackendRegistry` and are chosen with `--backend <id>` (default `def`).
-- Initial backend: `.def` files for `cinterop`. Planned: direct Kotlin/Native binding generation (`kotlin`), the C wrapper layer from Phase 2 (`c-wrapper`), and other formats.
-- Modules: `:core`, `:clang`, `:backend-def` (later `:backend-kotlin`, `:backend-c-wrapper`), `:cli`.
+- Initial backend: `.def` files for `cinterop`. Planned: direct Kotlin/Native binding generation (`kotlin`) and other formats. The C layer for C++ from Phase 2 is part of `def`.
+- Modules: `:core`, `:clang`, `:backend-def` (later `:backend-kotlin`), `:cli`.
 
 ## 1. Kotlin/Native project and CLI entry point
 - Kotlin Multiplatform Gradle build with native targets only: macosArm64, linuxX64, linuxArm64 (mingwX64 later).
@@ -69,7 +69,7 @@ interface Backend {
   - fixed-size and flexible arrays;
   - function pointers and callback typedefs;
   - nested types (structs inside structs, typedef chains);
-  - C++ classes behind `extern "C"` wrappers, plus clear errors for unsupported C++ (classes and templates are reported, not bound, since `cinterop` is C/Objective-C only);
+  - C++ classes behind `extern "C"` wrappers, C++ through generated wrappers, plus clear diagnostics for C++ that cannot be bound;
   - templates: detected and reported as unsupported;
   - include guards and `#pragma once` (no duplicate headers);
   - multiple headers with cross-includes, `headerFilter` correctness, and system-header exclusion.
@@ -77,16 +77,15 @@ interface Backend {
 - Real libraries: zlib, sqlite3, libcurl. Generate the `.def`, run `cinterop`, and compile and run a small Kotlin/Native program against it.
 - CI on macOS arm64 and Linux x64/arm64 with a pinned libclang.
 
-## Phase 2: C bindings for C++ classes and templates
+## Phase 2: C bindings for C++ and Objective-C++
 
-Not part of the initial release. Phase 1 (steps 1-6) covers C headers and `extern "C"` APIs only; Phase 2 starts after that ships.
+`cinterop` understands only C and Objective-C, so natigen generates `extern "C"` functions around a C++ API. They go into the body of the `.def`, which `cinterop` compiles; a separate static library is not needed. `docs/cpp.md` is the reference.
 
-`cinterop` understands only C (and Objective-C), so natigen generates a pure-C wrapper layer for C++ APIs: a C header plus a C++ shim source (`extern "C"` functions) compiled into a static library, and a `.def` that points at both.
-
-- Classes: each class maps to a C struct whose first field is a vtable pointer (`struct Foo { const struct Foo_vtable *vtbl; ... }`) when the class has virtual methods, or to an opaque handle when layout must stay hidden. The shim owns the real C++ object.
-- Methods: become free functions with an explicit `this` pointer as the first argument, e.g. `int Foo_size(const struct Foo *self)`. Overloads get stable mangled-suffix names (`Foo_add_int`, `Foo_add_double`).
-- Virtual methods: called through the vtable pointer so overrides in derived classes still dispatch correctly.
-- Constructors and destructors: become alloc/free functions, `struct Foo *Foo_new(...)` and `void Foo_free(struct Foo *self)`; each constructor overload gets its own `Foo_new_*`.
-- Templates: never bound generically. The user lists explicit instantiations with concrete type arguments (for example `std::vector<int>`, `Box<float>`) in `natigen.toml` or via `--instantiate`; natigen emits the explicit instantiation in the shim and a separately named C wrapper per instantiation (`vector_int_push_back`).
-- Exceptions: caught at the shim boundary and turned into error codes plus a `natigen_last_error()` message; nothing unwinds into Kotlin.
-- Tests: golden tests for classes, inheritance, virtual dispatch, overloads, constructors/destructors and listed template instantiations, plus an end-to-end Kotlin/Native call through the generated shim.
+- Classes: opaque handles. Plain structs are C structs whose layout is checked against the original.
+- Methods: free functions with `self` as the first argument, e.g. `int Foo_size(const Foo *self)`. Overloads get the parameter types as a suffix (`Foo_add_int`, `Foo_add_double`).
+- Virtual methods: called on the C++ object, so overrides in derived classes dispatch correctly.
+- Constructors and destructors: `Foo_new(...)` and `Foo_free(self)`.
+- Templates: never bound generically. An instantiation is bound where a header names it (`using IntBox = Box<int>;`).
+- Exceptions: caught in the generated function; the message is in `natigen_last_error()`; nothing unwinds into Kotlin.
+- Objective-C++: the Objective-C declarations are repeated with C types, and the C++ behind them gets a second `.def`.
+- Tests: golden tests, a check that every generated function compiles, and end-to-end calls from Kotlin/Native.

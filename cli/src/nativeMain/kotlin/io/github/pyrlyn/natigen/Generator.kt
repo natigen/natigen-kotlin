@@ -53,6 +53,11 @@ fun runNatigen(argv: List<String>, console: Console, registry: BackendRegistry =
 class Generator(private val registry: BackendRegistry, private val console: Console) {
     private val host = HostPlatform.current()
 
+    private companion object {
+        /** The only backend whose output can carry the C++ shim. */
+        const val DEF_BACKEND = "def"
+    }
+
     fun run(invocation: Invocation): ExitCode = try {
         generate(invocation)
     } catch (e: HeaderDiscoveryException) {
@@ -90,6 +95,7 @@ class Generator(private val registry: BackendRegistry, private val console: Cons
                 sysroot = sysroot.path,
                 hostCompilerOptions = pkgConfig.compilerOptions,
                 collectDocumentation = invocation.backendOptions["documentation"]?.lastOrNull() in setOf("kotlin", "markdown", "javadoc"),
+                bridge = invocation.bridge && invocation.backend == DEF_BACKEND,
             ),
         )
         return Parsed(result, pkgConfig, sysroot.warning)

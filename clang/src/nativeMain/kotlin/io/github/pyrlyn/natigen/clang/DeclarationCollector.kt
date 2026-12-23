@@ -53,6 +53,7 @@ import io.github.pyrlyn.natigen.clang.native.ng_getFieldDeclBitWidth
 import io.github.pyrlyn.natigen.clang.native.ng_getTypeDeclaration
 import io.github.pyrlyn.natigen.clang.native.ng_getTypedefDeclUnderlyingType
 import io.github.pyrlyn.natigen.clang.native.ng_isFunctionTypeVariadic
+import io.github.pyrlyn.natigen.model.CppApi
 import io.github.pyrlyn.natigen.model.CppDeclaration
 import io.github.pyrlyn.natigen.model.CppKind
 import io.github.pyrlyn.natigen.model.EnumConstant
@@ -95,6 +96,9 @@ internal class CollectedDeclarations(
     val macros: List<Macro>,
     val cppDeclarations: List<CppDeclaration>,
     val objcDeclarations: List<ObjCDeclaration>,
+    val cppApi: CppApi?,
+    /** Kept to describe the C++ types in Objective-C++ declarations; valid while the unit is. */
+    val cppCollector: CppCollector?,
 )
 
 /**
@@ -124,8 +128,8 @@ internal class DeclarationCollector(
     )
 
     fun collect(root: Cursor): CollectedDeclarations {
-        // At file scope a C++ header gives functions C++ linkage unless they sit in extern "C".
-        visit(root.children(), if (language == Language.CPP) Scope.CPP_LINKAGE else Scope.C)
+        visit(root.children(), inNamespace = false)
+        val cpp = CppCollector(types, locate).takeIf { language == Language.OBJCPP || (language.isCpp && cppDeclarations.isNotEmpty()) }
         return CollectedDeclarations(
             functions = functions.values.sortedBy { it.name },
             records = records.values.sortedBy { it.name },
@@ -134,29 +138,28 @@ internal class DeclarationCollector(
             macros = macros.values.sortedBy { it.name },
             cppDeclarations = cppDeclarations.distinct().sortedWith(compareBy({ it.location.file }, { it.location.line })),
             objcDeclarations = objcDeclarations.values.sortedWith(compareBy({ it.name }, { it.kind })),
+            cppApi = cpp?.collect(root),
+            cppCollector = cpp,
         )
     }
 
     private fun documentation(cursor: Cursor) = if (collectDocumentation && locate(cursor) != null) cursor.documentation() else null
 
-    /** Where a declaration sits: plain C, C++ with C++ linkage, or inside a C++ namespace. */
-    private enum class Scope { C, CPP_LINKAGE, NAMESPACE }
-
-    private fun visit(cursors: List<Cursor>, scope: Scope) {
+    private fun visit(cursors: List<Cursor>, inNamespace: Boolean) {
         for (cursor in cursors) {
             val location = locate(cursor)
             if (location == null && cursor.kind != CXCursor_LinkageSpec && cursor.kind != CXCursor_Namespace) continue
             when (cursor.kind) {
-                CXCursor_LinkageSpec -> visit(cursor.children(), if (isExternC(cursor)) Scope.C else Scope.CPP_LINKAGE)
-                CXCursor_Namespace -> visit(cursor.children(), Scope.NAMESPACE)
-                else -> if (location != null) declaration(cursor, location, scope)
+                CXCursor_LinkageSpec -> visit(cursor.children(), inNamespace)
+                CXCursor_Namespace -> visit(cursor.children(), inNamespace = true)
+                else -> if (location != null) declaration(cursor, location, inNamespace)
             }
         }
     }
 
-    private fun declaration(cursor: Cursor, location: SourceLocation, scope: Scope) {
+    private fun declaration(cursor: Cursor, location: SourceLocation, inNamespace: Boolean) {
         val kind = cursor.kind
-        cppKind(cursor, scope)?.let {
+        cppKind(cursor, inNamespace)?.let {
             cppDeclarations += CppDeclaration(cursor.spelling, it, location, documentation(cursor))
             return
         }
@@ -173,28 +176,24 @@ internal class DeclarationCollector(
     }
 
     /** The C++ construct [cursor] is, or null when C can express it. */
-    private fun cppKind(cursor: Cursor, scope: Scope): CppKind? {
-        if (language != Language.CPP) return null
+    private fun cppKind(cursor: Cursor, inNamespace: Boolean): CppKind? {
+        if (!language.isCpp) return null
+        val namespaced = CppKind.NAMESPACE_MEMBER.takeIf { inNamespace }
         return when (cursor.kind) {
             CXCursor_ClassDecl -> CppKind.CLASS
             CXCursor_ClassTemplate, CXCursor_ClassTemplatePartialSpecialization -> CppKind.CLASS_TEMPLATE
             CXCursor_FunctionTemplate -> CppKind.FUNCTION_TEMPLATE
             CXCursor_TypeAliasTemplateDecl -> CppKind.ALIAS_TEMPLATE
             CXCursor_TypeAliasDecl -> CppKind.TYPE_ALIAS
-            CXCursor_StructDecl, CXCursor_UnionDecl -> CppKind.CLASS.takeIf { hasClassMembers(cursor) } ?: namespaced(scope)
-            CXCursor_EnumDecl -> CppKind.SCOPED_ENUM.takeIf { ng_EnumDecl_isScoped(cursor) != 0u } ?: namespaced(scope)
-            CXCursor_FunctionDecl -> CppKind.CXX_FUNCTION.takeIf { scope != Scope.C }
+            CXCursor_StructDecl, CXCursor_UnionDecl -> CppKind.CLASS.takeIf { hasClassMembers(cursor) } ?: namespaced
+            CXCursor_EnumDecl -> CppKind.SCOPED_ENUM.takeIf { ng_EnumDecl_isScoped(cursor) != 0u } ?: namespaced
+            CXCursor_FunctionDecl -> CppKind.CXX_FUNCTION.takeIf { !cursor.hasCLinkage }
             CXCursor_MacroDefinition -> null
-            else -> namespaced(scope)
+            else -> namespaced
         }
     }
 
-    private fun namespaced(scope: Scope): CppKind? = CppKind.NAMESPACE_MEMBER.takeIf { scope == Scope.NAMESPACE }
-
     private fun hasClassMembers(cursor: Cursor): Boolean = cursor.children().any { it.kind in CLASS_MEMBER_KINDS }
-
-    /** `extern "C"` as opposed to `extern "C++"`; libclang only exposes the difference through tokens. */
-    private fun isExternC(cursor: Cursor): Boolean = cursor.tokens(unit).startsWith(EXTERN_C)
 
     private fun addFunction(cursor: Cursor, location: SourceLocation) {
         if (cursor.spelling in functions) return
@@ -351,7 +350,7 @@ internal class DeclarationCollector(
 
     /** Read for Objective-C only: C bindings have never reported availability. */
     private fun availability(cursor: Cursor): Availability {
-        if (language != Language.OBJC) return Availability.ALWAYS
+        if (!language.isObjC) return Availability.ALWAYS
         val kind = ng_getCursorAvailability(cursor)
         return Availability(
             introduced = target.availabilityPlatform?.let { introduced(cursor, it) },
@@ -367,9 +366,8 @@ internal class DeclarationCollector(
         if (body.isNotEmpty() && cursor.spelling !in macros) macros[cursor.spelling] = Macro(cursor.spelling, body, location, documentation(cursor))
     }
 
-    private companion object {
-        const val EXTERN_C = "extern \"C\""
-        val CLASS_MEMBER_KINDS = setOf(
+    internal companion object {
+        private val CLASS_MEMBER_KINDS = setOf(
             CXCursor_CXXMethod,
             CXCursor_Constructor,
             CXCursor_Destructor,

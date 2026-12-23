@@ -1,8 +1,0 @@
-exit: 3
-$CASE/widgets.hpp:5:7: error: C++ class 'Widget' is not supported: cinterop binds C only; expose it through an extern "C" API or parse the header as C with --language c
-$CASE/widgets.hpp:11:8: error: C++ class 'Point' is not supported: cinterop binds C only; expose it through an extern "C" API or parse the header as C with --language c
-$CASE/widgets.hpp:18:8: error: C++ class template 'Box' is not supported: cinterop binds C only; expose it through an extern "C" API or parse the header as C with --language c
-$CASE/widgets.hpp:23:3: error: C++ function template 'identity' is not supported: cinterop binds C only; expose it through an extern "C" API or parse the header as C with --language c
-$CASE/widgets.hpp:26:5: error: function with C++ linkage 'scale' is not supported: cinterop binds C only; expose it through an extern "C" API or parse the header as C with --language c
-$CASE/widgets.hpp:29:12: error: C++ scoped enum 'Mode' is not supported: cinterop binds C only; expose it through an extern "C" API or parse the header as C with --language c
-$CASE/widgets.hpp:31:5: error: function with C++ linkage 'cpp_only' is not supported: cinterop binds C only; expose it through an extern "C" API or parse the header as C with --language c

@@ -1,0 +1,10 @@
+// Stands in for the C++ library, which is not there for an Apple target without an Apple SDK.
+#pragma once
+
+namespace std {
+class exception {
+public:
+    virtual ~exception();
+    virtual const char *what() const noexcept;
+};
+}

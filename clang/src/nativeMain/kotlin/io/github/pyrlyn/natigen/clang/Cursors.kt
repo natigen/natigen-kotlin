@@ -16,6 +16,7 @@ import io.github.pyrlyn.natigen.clang.native.ng_free
 import io.github.pyrlyn.natigen.clang.native.ng_getCString
 import io.github.pyrlyn.natigen.clang.native.ng_getCursorKind
 import io.github.pyrlyn.natigen.clang.native.ng_getCursorSpelling
+import io.github.pyrlyn.natigen.clang.native.ng_getCursorUSR
 import io.github.pyrlyn.natigen.clang.native.ng_getFileLocation
 import io.github.pyrlyn.natigen.clang.native.ng_getFileName
 import io.github.pyrlyn.natigen.clang.native.ng_getTypeSpelling
@@ -66,6 +67,12 @@ internal fun Cursor.children(): List<Cursor> = memScoped {
         ng_free(items)
     }
 }
+
+/**
+ * Whether a function has C linkage. Its USR says so, unlike the tokens of the `extern "C"` around
+ * it, which often come from a macro (`G_BEGIN_DECLS`, `FOUNDATION_EXPORT`).
+ */
+internal val Cursor.hasCLinkage: Boolean get() = ng_getCursorUSR(this).consume().endsWith("@F@$spelling")
 
 /** The cursor's tokens joined by single spaces, e.g. `FLAG_A 1 << 0` for a macro definition. */
 internal fun Cursor.tokens(unit: CXTranslationUnit): String {

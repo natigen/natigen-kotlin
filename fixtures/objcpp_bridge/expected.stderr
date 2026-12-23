@@ -1,0 +1,3 @@
+exit: 0
+$CASE/include/Kit.hh:38:9: warning: Objective-C member 'replaceEngine:' of class 'Kit' is not bridged: it passes a C++ type by value that Objective-C cannot declare
+$CASE/include/Kit.hh:21:5: warning: C++ function 'kitSecret' is not bridged: it is declared next to Objective-C; move it to a header without Objective-C

@@ -1,0 +1,3 @@
+include/shapes.hpp
+--language=c++
+--compiler-opt=-std=c++17

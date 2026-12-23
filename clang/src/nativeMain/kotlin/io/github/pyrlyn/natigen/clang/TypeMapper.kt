@@ -108,7 +108,7 @@ internal class TypeMapper(
      */
     private fun typedef(type: ClangType): TypeRef {
         val declaration = ng_getTypeDeclaration(type)
-        if (language == Language.OBJC && !isProjectDeclaration(declaration)) {
+        if (language.isObjC && !isProjectDeclaration(declaration)) {
             when (map(ng_getCanonicalType(type))) {
                 is TypeRef.Unsupported -> return TypeRef.Unsupported(type.spelling)
                 is TypeRef.Vector128 -> return TypeRef.Vector128(type.spelling)
@@ -120,7 +120,7 @@ internal class TypeMapper(
 
     /** Size decides, not the element count: cinterop binds `simd_float3`, which is padded to 16 bytes. */
     private fun vector(type: ClangType): TypeRef =
-        if (language == Language.OBJC && ng_Type_getSizeOf(type) == VECTOR_BYTES) TypeRef.Vector128(type.spelling) else TypeRef.Unsupported(type.spelling)
+        if (language.isObjC && ng_Type_getSizeOf(type) == VECTOR_BYTES) TypeRef.Vector128(type.spelling) else TypeRef.Unsupported(type.spelling)
 
     private fun record(declaration: Cursor): TypeRef {
         if (ng_Cursor_isAnonymous(declaration) != 0u) return TypeRef.InlineRecord(inlineRecord(declaration))

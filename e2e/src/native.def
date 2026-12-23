@@ -1,0 +1,2 @@
+# Holds nothing by itself: e2e/build.gradle.kts adds the compiled C++ or Objective-C++ library.
+language = C

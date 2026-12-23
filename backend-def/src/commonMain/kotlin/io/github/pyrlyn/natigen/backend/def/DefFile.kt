@@ -21,4 +21,6 @@ data class DefFile(
     val excludedFunctions: List<String>,
     val strictEnums: List<String>,
     val nonStrictEnums: List<String>,
+    /** Source code cinterop compiles into the klib, after the `---` line; null for none. */
+    val body: String? = null,
 )

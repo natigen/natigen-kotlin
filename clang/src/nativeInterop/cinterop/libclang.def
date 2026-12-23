@@ -76,7 +76,24 @@ linkerOpts.linux = -ldl
     X(long long, Type_getSizeOf, (CXType t), (t)) \
     X(long long, Type_getAlignOf, (CXType t), (t)) \
     X(enum CXAvailabilityKind, getCursorAvailability, (CXCursor c), (c)) \
-    X(unsigned, Cursor_isObjCOptional, (CXCursor c), (c))
+    X(unsigned, Cursor_isObjCOptional, (CXCursor c), (c)) \
+    X(CXCursor, getCursorSemanticParent, (CXCursor c), (c)) \
+    X(CXCursor, getSpecializedCursorTemplate, (CXCursor c), (c)) \
+    X(unsigned, Cursor_isInlineNamespace, (CXCursor c), (c)) \
+    X(enum CX_CXXAccessSpecifier, getCXXAccessSpecifier, (CXCursor c), (c)) \
+    X(unsigned, CXXRecord_isAbstract, (CXCursor c), (c)) \
+    X(unsigned, CXXMethod_isConst, (CXCursor c), (c)) \
+    X(unsigned, CXXMethod_isStatic, (CXCursor c), (c)) \
+    X(int, getCursorExceptionSpecificationType, (CXCursor c), (c)) \
+    X(unsigned, isPODType, (CXType t), (t)) \
+    X(int, Type_getNumTemplateArguments, (CXType t), (t)) \
+    X(CXType, Type_getTemplateArgumentAsType, (CXType t, unsigned i), (t, i)) \
+    X(CXDiagnosticSet, getChildDiagnostics, (CXDiagnostic d), (d)) \
+    X(unsigned, getNumDiagnosticsInSet, (CXDiagnosticSet s), (s)) \
+    X(CXDiagnostic, getDiagnosticInSet, (CXDiagnosticSet s, unsigned i), (s, i)) \
+    X(unsigned, Cursor_getObjCPropertyAttributes, (CXCursor c, unsigned reserved), (c, reserved)) \
+    X(CXString, Cursor_getObjCPropertyGetterName, (CXCursor c), (c)) \
+    X(CXString, Cursor_getObjCPropertySetterName, (CXCursor c), (c))
 
 /* Functions without a result, kept apart because C forbids `return voidExpr;`. */
 #define NG_VOID_FUNCTIONS(X) \
@@ -149,11 +166,16 @@ static void *ng_realloc(void *p, size_t size) {
     return grown;
 }
 
-/* Parses `source` (an in-memory umbrella file) into *out with the flags natigen needs. */
+/*
+ * Parses `source` (an in-memory umbrella file) into *out with the flags natigen needs. Function
+ * bodies are checked only when `bodies` is set: headers do not need it, a generated shim does.
+ * With `attributed` types keep their attributes, such as the nullability of Objective-C.
+ */
 static inline enum CXErrorCode ng_parse(CXIndex index, const char *sourcePath, const char *sourceText,
-                                        const char *const *args, int nargs, CXTranslationUnit *out) {
+                                        const char *const *args, int nargs, int bodies, int attributed, CXTranslationUnit *out) {
     struct CXUnsavedFile unsaved = { sourcePath, sourceText, (unsigned long)strlen(sourceText) };
-    unsigned options = CXTranslationUnit_DetailedPreprocessingRecord | CXTranslationUnit_SkipFunctionBodies;
+    unsigned options = bodies ? CXTranslationUnit_None : CXTranslationUnit_DetailedPreprocessingRecord | CXTranslationUnit_SkipFunctionBodies;
+    if (attributed) options |= CXTranslationUnit_IncludeAttributedTypes;
     return ng_ptr_parseTranslationUnit2(index, sourcePath, args, nargs, &unsaved, 1, options, out);
 }
 
