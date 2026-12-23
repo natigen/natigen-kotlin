@@ -1,7 +1,7 @@
 # natigen-kotlin
 
-natigen-kotlin is a natigen backend. It reads C headers (and C++ headers that expose an
-`extern "C"` API), parses them with libclang, and generates Kotlin/Native
+natigen-kotlin is a natigen backend. It reads C and Objective-C headers (and C++ headers that expose
+an `extern "C"` API), parses them with libclang, and generates Kotlin/Native
 [`cinterop`](https://kotlinlang.org/docs/native-definition-file.html) `.def` files or Java FFM
 bindings. It is a native binary with no JVM at runtime, and it has **no command line of its own**:
 [natigen-cli](https://github.com/natigen/natigen-cli) is the only natigen CLI and starts it as a
@@ -26,9 +26,11 @@ How the shared request maps onto natigen-kotlin:
 | Request | natigen-kotlin |
 | --- | --- |
 | `platforms.<p>.driver: c` | `def` backend: `<output>/<p>/<name>.def` (package: `name`) |
+| `platforms.<p>.driver: objc` (`macos` and `ios` only) | `def` backend for Objective-C headers: `<output>/<p>/<name>.def` with `language = Objective-C`; see [docs/objective-c.md](docs/objective-c.md) |
 | `platforms.<p>.driver: jvm` | `jvm` backend: Java FFM bindings of the same C headers, `<output>/<p>/<name>.java` |
 | `headers`, `sysroot`, `framework_paths` (`-F`), `compiler_options` | Parsed with libclang; relative paths are resolved against `base_dir` |
-| drivers `objc`, `swift`, `winmd`, `dts`, `dbus` | exit 3, the diagnostic names the driver |
+| driver `objc` on any other platform | exit 3 |
+| drivers `swift`, `winmd`, `dts`, `dbus` | exit 3, the diagnostic names the driver |
 | `include`, `deps`, `inherit`, `xml`, `compile_sdk`, `module`, `sources`, `kotlin`, `wrapper`, `build` | exit 3, the diagnostic names the field |
 | `facade`, `fixups`, `verify` | exit 3, the diagnostic names the field |
 | unknown fields, wrong `contract_version`, invalid JSON, BOM | exit 2 |
@@ -57,6 +59,7 @@ request schema has no fields for them yet (see the pull request for the open dec
 
 | Key | Where it comes from |
 | --- | --- |
+| `language` | `Objective-C` for Objective-C headers; left out for C |
 | `headers` | The input headers, in command-line order, spelled as in `#include <...>` |
 | `headerFilter` | Every header of the library that the inputs include; libc, the SDK and other libraries are left out |
 | `package` | `--package`, or the output file name |
@@ -136,7 +139,7 @@ natigen --doctor [options]
   --target=<triple>              parse for this clang target (default: host)
   --sysroot=<dir>                system headers to parse against (default: chosen for the target)
   --pkg-config=<name>            use an installed library's pkg-config flags; repeatable
-  --language=c|c++               default: C++ only for .hpp/.hh/.hxx inputs
+  --language=c|c++|objective-c   default: C++ only for .hpp/.hh/.hxx inputs
   --include=<glob> --exclude=<glob>   filter headers found in input directories
   --libclang=<path>              libclang file or directory
   --check                        do not write; exit 1 if the output is missing or stale
@@ -218,7 +221,7 @@ Diagnostics are printed to stderr as `file:line:column: error: message`.
 
 ```sh
 gradle macosArm64Test           # or linuxX64Test: unit and golden tests
-gradle :e2e:macosArm64Test      # zlib, sqlite3, libcurl: worker request -> .def -> cinterop -> calls from Kotlin
+gradle :e2e:macosArm64Test      # zlib, sqlite3, libcurl and an Objective-C framework: worker request -> .def -> cinterop -> calls from Kotlin
 ```
 
 Golden fixtures live in `fixtures/<case>/`: the headers, an `args` file and the expected
@@ -237,7 +240,7 @@ backends that turn the model into files. Backends are pure: no file I/O, no libc
 
 ## Limitations
 
-- C only. C++ classes, templates, scoped enums, namespaces and functions with C++ linkage are
+- C and Objective-C only. C++ classes, templates, scoped enums, namespaces and functions with C++ linkage are
   reported as errors with their location; nothing C++ is bound. C wrappers for C++ are planned
   (Phase 2 in `PLAN.md`). For a `.hpp` whose C++ parts sit behind `#ifdef __cplusplus`, pass
   `--language c`.

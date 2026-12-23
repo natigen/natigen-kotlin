@@ -1,0 +1,7 @@
+exit: 0
+$CASE/Kit.framework/Headers/Kit.h:17:12: warning: class 'KitEngine': cinterop drops members whose types it cannot bind: precise, wide, pair
+$CASE/Kit.framework/Headers/Kit.h:17:12: warning: class 'KitEngine': newer than the deployment target 12.0 and not marked in the bindings, check the OS version before use: future (14.2)
+$CASE/Kit.framework/Headers/Kit.h:17:12: note: class 'KitEngine': deprecated and not marked in the bindings: old
+$CASE/Kit.framework/Headers/Kit.h:51:12: warning: class 'KitLater': newer than the deployment target 12.0 and not marked in the bindings, check the OS version before use: KitLater (15.0)
+warning: functions: newer than the deployment target 12.0 and not marked in the bindings, check the OS version before use: KitNew (13.0)
+$CASE/Kit.framework/Headers/Kit.h:58:6: warning: function 'KitWide' uses a type cinterop cannot bind; added to excludedFunctions

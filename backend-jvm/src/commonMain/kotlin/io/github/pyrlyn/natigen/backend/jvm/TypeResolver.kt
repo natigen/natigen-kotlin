@@ -55,6 +55,9 @@ internal class TypeResolver(private val model: ApiModel, val abi: CAbi) {
         // On Apple arm64 `long double` is the same as `double`.
         is TypeRef.Unsupported -> if (type.spelling == LONG_DOUBLE) longDouble() else JavaType.Unsupported(type.spelling)
         is TypeRef.Named -> named(type, seen)
+        is TypeRef.Block -> JavaType.Unsupported("Objective-C block")
+        is TypeRef.ObjCObject -> JavaType.Unsupported(type.spelling)
+        is TypeRef.Vector128 -> JavaType.Unsupported(type.spelling)
     }
 
     private fun named(type: TypeRef.Named, seen: MutableSet<String>): JavaType = when (type.kind) {

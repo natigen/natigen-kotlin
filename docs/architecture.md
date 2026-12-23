@@ -1,6 +1,6 @@
 # Architecture
 
-natigen turns C headers into bindings in four steps. Each step lives in its own module, and only
+natigen turns C and Objective-C headers into bindings in four steps. Each step lives in its own module, and only
 the first two touch the machine.
 
 ```text
@@ -39,6 +39,9 @@ is part of the project:
 
 Only project headers go into `headerFilter`. So `curl/curl.h` brings `curl/easy.h`, while
 `zlib.h` from an SDK brings neither `unistd.h` nor `png.h` from the same prefix.
+
+Headers inside `Foo.framework` are spelled `Foo/Bar.h` when parsing Objective-C, and a framework
+outside the SDK adds its directory as `-F`. See [`objective-c.md`](objective-c.md).
 
 ## 3. Parsing
 
@@ -97,7 +100,7 @@ that data model. Generate per target when `long` or `long double` appears in the
 
 ## Limitations
 
-- C only. C++ classes, templates, namespaces, scoped enums and C++-linkage functions are
+- C and Objective-C only. C++ classes, templates, namespaces, scoped enums and C++-linkage functions are
   reported (exit 3), not bound. A C-wrapper backend for C++ is on the roadmap.
 - Global variables are not in the model. cinterop still binds them from the headers; the `jvm`
   backend does not.
@@ -118,7 +121,7 @@ that data model. Generate per target when `long` or `long double` appears in the
 | --- | --- | --- |
 | Unit | Kotlin/Native test binaries per module | Detection orders with fake file systems for macOS, Linux and Windows layouts; config and settings; ABI tables; literals |
 | Golden | `fixtures/<case>/` through the real CLI and libclang | Byte-identical `.def`, `.java`, model dump and stderr, including negative cases (exit 2, 3, 4) |
-| End-to-end | `:e2e` | natigen output for zlib, sqlite3 and libcurl goes through cinterop and is called at run time; a second run with `--check` finds nothing to change |
+| End-to-end | `:e2e` | natigen output for zlib, sqlite3 and libcurl goes through cinterop and is called at run time, and on macOS so does an Objective-C framework built by the test; a second run with `--check` finds nothing to change |
 
 A run counts as passing on a platform only when the test binary ran on that platform. CI runs
 unit, golden and e2e tests on macOS arm64 and Linux x64, and the unit and golden test binaries on

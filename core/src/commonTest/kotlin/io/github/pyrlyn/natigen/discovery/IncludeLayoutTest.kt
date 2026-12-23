@@ -25,6 +25,25 @@ class IncludeLayoutTest {
     }
 
     @Test
+    fun frameworkHeadersAreNamedAfterTheirFramework() {
+        val input = "/work/Kit.framework/Versions/A/Headers/Kit.h"
+        val search = FrameworkSearch(listOf("/sdk/System/Library/Frameworks"))
+        val layout = IncludeLayout(emptyList(), system, listOf(input), emptyList(), frameworks = search)
+        assertEquals("Kit/Kit.h", layout.includeName(input))
+        assertEquals(emptyList(), layout.addedIncludeDirectories)
+        assertEquals(listOf("/work"), layout.addedFrameworkDirectories)
+        assertEquals(HeaderRole.PROJECT, layout.role("/work/Kit.framework/Versions/A/Headers/KitTypes.h"))
+    }
+
+    @Test
+    fun systemFrameworksNeedNoSearchDirectory() {
+        val input = "/sdk/System/Library/Frameworks/AppKit.framework/Versions/C/Headers/AppKit.h"
+        val search = FrameworkSearch(listOf("/sdk/System/Library/Frameworks"))
+        val layout = IncludeLayout(emptyList(), system, listOf(input), emptyList(), frameworks = search)
+        assertEquals(emptyList(), layout.addedFrameworkDirectories)
+    }
+
+    @Test
     fun uncoveredInputGetsItsDirectoryAdded() {
         val layout = IncludeLayout(emptyList(), system, listOf("/work/lib/api.h"), emptyList())
         assertEquals(listOf("/work/lib"), layout.addedIncludeDirectories)

@@ -88,7 +88,7 @@ class ConfigReaderTest {
         )
         assertEquals(3, problems.size, problems.toString())
         assertTrue("unknown backend 'kotlin'; known: def, jvm" in problems[0], problems[0])
-        assertTrue("'language' is one of c, c++, not 'rust'" in problems[1], problems[1])
+        assertTrue("'language' is one of c, c++, objective-c, not 'rust'" in problems[1], problems[1])
         assertTrue("unknown table [deff]" in problems[2] && "did you mean 'def'" in problems[2], problems[2])
     }
 

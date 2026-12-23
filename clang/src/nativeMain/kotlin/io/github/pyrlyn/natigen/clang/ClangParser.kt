@@ -25,6 +25,7 @@ import io.github.pyrlyn.natigen.clang.native.ng_getTranslationUnitTargetInfo
 import io.github.pyrlyn.natigen.clang.native.ng_inclusions
 import io.github.pyrlyn.natigen.clang.native.ng_parse
 import io.github.pyrlyn.natigen.discovery.CompilerFlags
+import io.github.pyrlyn.natigen.discovery.FrameworkSearch
 import io.github.pyrlyn.natigen.discovery.IncludeLayout
 import io.github.pyrlyn.natigen.discovery.SysrootLayout
 import io.github.pyrlyn.natigen.model.ApiModel
@@ -81,8 +82,10 @@ class ClangParser(private val resourceDirectory: String?) {
             inputs = request.headers,
             inputDirectories = request.inputDirectories,
             sharedRoots = SHARED_PREFIXES.map(::canonicalPath),
+            frameworks = FrameworkSearch((flags.frameworkDirectories + "${sysroot.orEmpty()}/System/Library/Frameworks").map(::canonicalPath))
+                .takeIf { request.language == Language.OBJC },
         )
-        val modelOptions = CompilerFlags.merge(request.compilerOptions, layout.addedIncludeDirectories.map { "-I$it" })
+        val modelOptions = CompilerFlags.merge(request.compilerOptions, layout.addedIncludeDirectories.map { "-I$it" } + layout.addedFrameworkDirectories.map { "-F$it" })
         val arguments = buildList {
             add("-x")
             add(request.language.id)
@@ -94,7 +97,9 @@ class ClangParser(private val resourceDirectory: String?) {
             addAll(modelOptions)
             addAll(request.hostCompilerOptions)
         }
-        val umbrella = request.headers.joinToString("\n", postfix = "\n") { "#include \"$it\"" }
+        // Objective-C headers often have no include guards and rely on `#import`.
+        val directive = if (request.language == Language.OBJC) "#import" else "#include"
+        val umbrella = request.headers.joinToString("\n", postfix = "\n") { "$directive \"$it\"" }
         val index = ng_createIndex(0, 0) ?: return failure("libclang could not create an index")
         try {
             return memScoped {
@@ -149,14 +154,15 @@ class ClangParser(private val resourceDirectory: String?) {
         val headers = (request.headers + (included - request.headers.toSet()).sorted())
             .map { Header(it, layout.includeName(it), layout.role(it)) }
         val roles = headers.associate { it.path to it.role }
-        val collected = DeclarationCollector(unit, request.language, request.collectDocumentation) { cursor ->
+        val target = targetTriple(unit)
+        val collected = DeclarationCollector(unit, request.language, request.collectDocumentation, TargetTriple.parse(target)) { cursor ->
             fileLocation(ng_getCursorLocation(cursor))?.let { (file, line, column) ->
                 val path = canonicalPath(file)
                 SourceLocation(path, line, column).takeIf { roles[path] == HeaderRole.INPUT || roles[path] == HeaderRole.PROJECT }
             }
         }.collect(ng_getTranslationUnitCursor(unit))
         return ApiModel(
-            target = targetTriple(unit),
+            target = target,
             language = request.language,
             headers = headers,
             compilerOptions = options,
@@ -166,6 +172,7 @@ class ClangParser(private val resourceDirectory: String?) {
             typedefs = collected.typedefs,
             macros = collected.macros,
             cppDeclarations = collected.cppDeclarations,
+            objcDeclarations = collected.objcDeclarations,
         )
     }
 

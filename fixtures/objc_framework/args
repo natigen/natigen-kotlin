@@ -1,0 +1,3 @@
+Kit.framework/Headers/Kit.h
+--language=objective-c
+--target=arm64-apple-macos12.0

@@ -15,6 +15,9 @@ import io.github.pyrlyn.natigen.model.HeaderRole
  * when the input is `zlib.h`. [sharedRoots] are package-manager prefixes such as
  * `/opt/homebrew/include`: they hold many unrelated libraries, so a header next to an input
  * there is another library and stays out of `headerFilter`. They do not change the search order.
+ *
+ * With [frameworks] set, a header inside `Foo.framework` is named `Foo/Bar.h`, as Objective-C
+ * headers include it, and an input's framework directory is added unless [FrameworkSearch] covers it.
  */
 class IncludeLayout(
     userIncludeDirectories: List<String>,
@@ -22,9 +25,14 @@ class IncludeLayout(
     private val inputs: List<String>,
     inputDirectories: List<String>,
     sharedRoots: List<String> = emptyList(),
+    private val frameworks: FrameworkSearch? = null,
 ) {
     /** Include directories natigen adds so that every input has an include name. */
     val addedIncludeDirectories: List<String>
+
+    /** Framework directories (`-F`) natigen adds so that every input framework is found. */
+    val addedFrameworkDirectories: List<String> = inputs.mapNotNull(::framework).map { it.directory }.distinct()
+        .filter { directory -> frameworks != null && frameworks.directories.none { directory == it || isUnder(directory, it) } }
 
     private val searchDirectories: List<String>
     private val projectDirectories: List<String>
@@ -33,6 +41,7 @@ class IncludeLayout(
         val known = userIncludeDirectories + systemDirectories
         val added = mutableListOf<String>()
         for (directory in inputDirectories + inputs.map(::parentOf)) {
+            if (framework("$directory/") != null) continue
             if ((known + added).none { isUnder(directory, it) || directory == it }) added += directory
         }
         addedIncludeDirectories = added.distinct()
@@ -49,7 +58,9 @@ class IncludeLayout(
 
     /** The path relative to the first search directory that contains it, or the path itself. */
     fun includeName(path: String): String =
-        searchDirectories.firstOrNull { isUnder(path, it) }?.let { path.removePrefix(it.trimEnd('/') + "/") } ?: path
+        framework(path)?.includeName ?: searchDirectories.firstOrNull { isUnder(path, it) }?.let { path.removePrefix(it.trimEnd('/') + "/") } ?: path
+
+    private fun framework(path: String): FrameworkHeader? = if (frameworks == null) null else FrameworkHeader.parse(path)
 
     private companion object {
         fun parentOf(path: String): String = path.substringBeforeLast('/', "/").ifEmpty { "/" }

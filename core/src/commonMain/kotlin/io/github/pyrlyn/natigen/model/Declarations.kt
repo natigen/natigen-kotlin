@@ -17,6 +17,7 @@ data class FunctionDecl(
     override val location: SourceLocation,
     override val documentation: Documentation? = null,
     val hasPrototype: Boolean = true,
+    val availability: Availability = Availability.ALWAYS,
 ) : Declaration
 
 enum class RecordKind(val keyword: String) {

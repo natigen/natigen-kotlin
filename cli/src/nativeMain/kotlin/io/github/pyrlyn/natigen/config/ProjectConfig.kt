@@ -1,5 +1,6 @@
 package io.github.pyrlyn.natigen.config
 
+import io.github.pyrlyn.natigen.model.Language
 import com.akuleshov7.ktoml.TomlInputConfig
 import com.akuleshov7.ktoml.exceptions.TomlDecodingException
 import com.akuleshov7.ktoml.parsers.TomlParser
@@ -166,7 +167,7 @@ class ConfigReader(private val registry: BackendRegistry) {
     }
 
     private companion object {
-        val LANGUAGES = listOf("c", "c++")
+        val LANGUAGES = Language.entries.map { it.id }
     }
 }
 

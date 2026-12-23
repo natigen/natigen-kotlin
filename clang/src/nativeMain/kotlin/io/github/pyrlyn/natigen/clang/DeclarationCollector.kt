@@ -67,6 +67,24 @@ import io.github.pyrlyn.natigen.model.RecordKind
 import io.github.pyrlyn.natigen.model.SourceLocation
 import io.github.pyrlyn.natigen.model.TypeRef
 import io.github.pyrlyn.natigen.model.Typedef
+import io.github.pyrlyn.natigen.clang.native.CXAvailabilityKind
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCCategoryDecl
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCClassMethodDecl
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCClassRef
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCInstanceMethodDecl
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCInterfaceDecl
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCPropertyDecl
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCProtocolDecl
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCProtocolRef
+import io.github.pyrlyn.natigen.clang.native.CXCursor_ObjCSuperClassRef
+import io.github.pyrlyn.natigen.clang.native.ng_Cursor_isObjCOptional
+import io.github.pyrlyn.natigen.clang.native.ng_Cursor_isVariadic
+import io.github.pyrlyn.natigen.clang.native.ng_getCursorAvailability
+import io.github.pyrlyn.natigen.model.Availability
+import io.github.pyrlyn.natigen.model.ObjCDeclaration
+import io.github.pyrlyn.natigen.model.ObjCKind
+import io.github.pyrlyn.natigen.model.ObjCMember
+import io.github.pyrlyn.natigen.model.ObjCMemberKind
 
 /** Declarations gathered from the project headers of one translation unit. */
 internal class CollectedDeclarations(
@@ -76,6 +94,7 @@ internal class CollectedDeclarations(
     val typedefs: List<Typedef>,
     val macros: List<Macro>,
     val cppDeclarations: List<CppDeclaration>,
+    val objcDeclarations: List<ObjCDeclaration>,
 )
 
 /**
@@ -86,6 +105,7 @@ internal class DeclarationCollector(
     private val unit: CXTranslationUnit,
     private val language: Language,
     private val collectDocumentation: Boolean,
+    private val target: TargetTriple,
     private val locate: (Cursor) -> SourceLocation?,
 ) {
     private val functions = linkedMapOf<String, FunctionDecl>()
@@ -95,7 +115,13 @@ internal class DeclarationCollector(
     private val typedefs = linkedMapOf<String, Typedef>()
     private val macros = linkedMapOf<String, Macro>()
     private val cppDeclarations = mutableListOf<CppDeclaration>()
-    private val types = TypeMapper(onRecord = ::addRecord, inlineRecord = { buildRecord(it, name = "") })
+    private val objcDeclarations = linkedMapOf<String, ObjCDeclaration>()
+    private val types = TypeMapper(
+        onRecord = ::addRecord,
+        inlineRecord = { buildRecord(it, name = "") },
+        language = language,
+        isProjectDeclaration = { locate(it) != null },
+    )
 
     fun collect(root: Cursor): CollectedDeclarations {
         // At file scope a C++ header gives functions C++ linkage unless they sit in extern "C".
@@ -107,6 +133,7 @@ internal class DeclarationCollector(
             typedefs = typedefs.values.sortedBy { it.name },
             macros = macros.values.sortedBy { it.name },
             cppDeclarations = cppDeclarations.distinct().sortedWith(compareBy({ it.location.file }, { it.location.line })),
+            objcDeclarations = objcDeclarations.values.sortedWith(compareBy({ it.name }, { it.kind })),
         )
     }
 
@@ -139,12 +166,15 @@ internal class DeclarationCollector(
             CXCursor_EnumDecl -> addEnum(cursor, location)
             CXCursor_TypedefDecl -> addTypedef(cursor, location)
             CXCursor_MacroDefinition -> addMacro(cursor, location)
+            CXCursor_ObjCInterfaceDecl -> addObjC(cursor, location, ObjCKind.CLASS)
+            CXCursor_ObjCProtocolDecl -> addObjC(cursor, location, ObjCKind.PROTOCOL)
+            CXCursor_ObjCCategoryDecl -> addObjC(cursor, location, ObjCKind.CATEGORY)
         }
     }
 
     /** The C++ construct [cursor] is, or null when C can express it. */
     private fun cppKind(cursor: Cursor, scope: Scope): CppKind? {
-        if (language == Language.C) return null
+        if (language != Language.CPP) return null
         return when (cursor.kind) {
             CXCursor_ClassDecl -> CppKind.CLASS
             CXCursor_ClassTemplate, CXCursor_ClassTemplatePartialSpecialization -> CppKind.CLASS_TEMPLATE
@@ -176,7 +206,7 @@ internal class DeclarationCollector(
             // `int f();` has no prototype: unknown parameters, which is not the same as `...`.
             val type = ng_getCursorType(cursor)
             val variadic = type.kind == CXType_FunctionProto && ng_isFunctionTypeVariadic(type) != 0u
-            FunctionDecl(cursor.spelling, types.map(ng_getCursorResultType(cursor)), parameters, variadic, location, documentation(cursor), type.kind == CXType_FunctionProto)
+            FunctionDecl(cursor.spelling, types.map(ng_getCursorResultType(cursor)), parameters, variadic, location, documentation(cursor), type.kind == CXType_FunctionProto, availability(cursor))
         }
     }
 
@@ -272,6 +302,63 @@ internal class DeclarationCollector(
     /** `enum E : uint8_t { ... }`: a `:` between the name and the opening brace. */
     private fun hasFixedType(cursor: Cursor): Boolean =
         cursor.tokens(unit).substringBefore("{").split(' ').any { it == ":" }
+
+    private fun addObjC(cursor: Cursor, location: SourceLocation, kind: ObjCKind) {
+        val children = cursor.children()
+        fun references(kind: UInt) = children.filter { it.kind == kind }.map { it.spelling }
+        val name = when (kind) {
+            ObjCKind.CATEGORY -> "${references(CXCursor_ObjCClassRef).firstOrNull().orEmpty()}(${cursor.spelling})"
+            else -> cursor.spelling
+        }
+        val key = "${kind.name} $name"
+        // `@protocol P;` comes back with no children; the definition replaces it.
+        if (objcDeclarations[key]?.members?.isNotEmpty() == true) return
+        val properties = children.filter { it.kind == CXCursor_ObjCPropertyDecl }.map { ng_getCursorLocation(it).let(::fileLocation) }.toSet()
+        objcDeclarations[key] = ObjCDeclaration(
+            name = name,
+            kind = kind,
+            superclass = references(CXCursor_ObjCSuperClassRef).firstOrNull(),
+            protocols = references(CXCursor_ObjCProtocolRef),
+            // clang synthesises accessors at the property's own location; the property stands for them.
+            members = children.mapNotNull { child -> objcMember(child).takeIf { child.kind == CXCursor_ObjCPropertyDecl || fileLocation(ng_getCursorLocation(child)) !in properties } },
+            availability = availability(cursor),
+            location = location,
+            documentation = documentation(cursor),
+        )
+    }
+
+    private fun objcMember(cursor: Cursor): ObjCMember? {
+        val kind = when (cursor.kind) {
+            CXCursor_ObjCInstanceMethodDecl -> ObjCMemberKind.INSTANCE_METHOD
+            CXCursor_ObjCClassMethodDecl -> ObjCMemberKind.CLASS_METHOD
+            CXCursor_ObjCPropertyDecl -> ObjCMemberKind.PROPERTY
+            else -> return null
+        }
+        val isProperty = kind == ObjCMemberKind.PROPERTY
+        return ObjCMember(
+            name = cursor.spelling,
+            kind = kind,
+            result = types.map(if (isProperty) ng_getCursorType(cursor) else ng_getCursorResultType(cursor)),
+            parameters = if (isProperty) emptyList() else List(ng_Cursor_getNumArguments(cursor).coerceAtLeast(0)) {
+                adjustParameter(types.map(ng_getCursorType(ng_Cursor_getArgument(cursor, it.toUInt()))))
+            },
+            variadic = !isProperty && ng_Cursor_isVariadic(cursor) != 0u,
+            optional = ng_Cursor_isObjCOptional(cursor) != 0u,
+            availability = availability(cursor),
+            location = locate(cursor) ?: return null,
+        )
+    }
+
+    /** Read for Objective-C only: C bindings have never reported availability. */
+    private fun availability(cursor: Cursor): Availability {
+        if (language != Language.OBJC) return Availability.ALWAYS
+        val kind = ng_getCursorAvailability(cursor)
+        return Availability(
+            introduced = target.availabilityPlatform?.let { introduced(cursor, it) },
+            deprecated = kind == CXAvailabilityKind.CXAvailability_Deprecated,
+            unavailable = kind == CXAvailabilityKind.CXAvailability_NotAvailable,
+        )
+    }
 
     private fun addMacro(cursor: Cursor, location: SourceLocation) {
         if (ng_Cursor_isMacroFunctionLike(cursor) != 0u) return

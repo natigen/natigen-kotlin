@@ -46,7 +46,7 @@ takes the inputs, output and package from the command line and everything else f
 | `target` | string | `--target` | clang target triple; default: the host |
 | `sysroot` | string | `--sysroot` | System headers to parse against |
 | `libclang` | string | `--libclang` | libclang file or directory |
-| `language` | string | `--language` | `c` or `c++` |
+| `language` | string | `--language` | `c`, `c++` or `objective-c` |
 | `include-dir` | list | `-I` | Include directories |
 | `define` | list | `-D` | Macro definitions, `NAME` or `NAME=VALUE` |
 | `compiler-opt` | list | `--compiler-opt` | Any clang flag; also written to `compilerOpts` |

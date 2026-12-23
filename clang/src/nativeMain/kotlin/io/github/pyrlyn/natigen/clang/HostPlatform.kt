@@ -45,6 +45,9 @@ data class TargetTriple(val arch: String, val os: TargetOs, val simulator: Boole
 
     val isApple: Boolean get() = os in APPLE
 
+    /** The platform name in clang's availability attributes; null outside Apple targets. */
+    val availabilityPlatform: String? get() = os.name.lowercase().takeIf { isApple }
+
     companion object {
         private val APPLE = setOf(TargetOs.MACOS, TargetOs.IOS, TargetOs.TVOS, TargetOs.WATCHOS, TargetOs.VISIONOS)
 
