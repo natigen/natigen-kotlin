@@ -6,6 +6,8 @@ class CompilerFlags(val flags: List<String>) {
 
     val systemIncludeDirectories: List<String> get() = values(SYSTEM_INCLUDE)
 
+    val frameworkDirectories: List<String> get() = values(FRAMEWORK)
+
     val sysroot: String? get() = (values(SYSROOT) + values(SYSROOT_LONG)).lastOrNull()
 
     val target: String? get() = (values(TARGET) + values(TARGET_LONG)).lastOrNull()
@@ -31,6 +33,7 @@ class CompilerFlags(val flags: List<String>) {
 
     companion object {
         private const val INCLUDE = "-I"
+        private const val FRAMEWORK = "-F"
         private const val SYSTEM_INCLUDE = "-isystem"
         private const val SYSROOT = "-isysroot"
         private const val SYSROOT_LONG = "--sysroot"

@@ -4,6 +4,7 @@ import io.github.pyrlyn.natigen.ExitCode
 import io.github.pyrlyn.natigen.backend.GeneratedFile
 import io.github.pyrlyn.natigen.environment
 import io.github.pyrlyn.natigen.model.Diagnostic
+import io.github.pyrlyn.natigen.model.Language
 import io.github.pyrlyn.natigen.model.Severity
 import io.github.pyrlyn.natigen.model.SourceLocation
 import io.github.pyrlyn.natigen.readTextOrNull
@@ -69,6 +70,18 @@ class WorkerTest {
     }
 
     @Test
+    fun objcIsParsedAsObjectiveCForKotlinNativesDeploymentTargets() {
+        val seen = mutableListOf<io.github.pyrlyn.natigen.Invocation>()
+        val w = Worker { seen += it; Generated(0, emptyList(), emptyList()) }
+        run(request("""{"ios":{"driver":"objc","headers":["a.h"]},"macos":{"driver":"objc","headers":["a.h"]}}"""), w)
+        assertEquals(listOf("gen/ios/z.def" to "arm64-apple-ios15.0", "gen/macos/z.def" to "arm64-apple-macos12.0"), seen.map { it.output to it.target })
+        assertEquals(listOf<Language?>(Language.OBJC, Language.OBJC), seen.map { it.language })
+        seen.clear()
+        run(request("""{"macos":{"driver":"objc","headers":["a.h"],"compiler_options":["--target=arm64-apple-macos14.0"]}}"""), w)
+        assertEquals(null, seen.single().target, "an explicit target in compiler_options wins")
+    }
+
+    @Test
     fun badRequestsExitTwo() {
         val cases = mapOf(
             "invalid json" to "{",
@@ -100,7 +113,7 @@ class WorkerTest {
     @Test
     fun unsupportedDriversAndFieldsExitThreeAndNameThem() {
         val cases = mapOf(
-            "objc" to request("""{"macos":{"driver":"objc","headers":["a.h"]}}"""),
+            "objc" to request("""{"linux":{"driver":"objc","headers":["a.h"]}}"""),
             "swift" to request("""{"ios":{"driver":"swift"}}"""),
             "include" to request("""{"linux":{"driver":"c","headers":["a.h"],"include":{"functions":["z_*"]}}}"""),
             "deps" to request("""{"linux":{"driver":"c","headers":["a.h"],"deps":{"pkg_config":["zlib"]}}}"""),

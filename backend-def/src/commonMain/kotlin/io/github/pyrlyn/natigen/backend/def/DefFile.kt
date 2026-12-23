@@ -7,6 +7,8 @@ package io.github.pyrlyn.natigen.backend.def
  * `osx` or `linux` to its flags.
  */
 data class DefFile(
+    /** cinterop's `language`; null for its default, C. */
+    val language: String? = null,
     val headers: List<String>,
     val headerFilter: List<String>,
     val packageName: String,

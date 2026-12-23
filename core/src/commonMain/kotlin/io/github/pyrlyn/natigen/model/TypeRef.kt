@@ -25,6 +25,15 @@ sealed interface TypeRef {
     /** An anonymous struct or union defined in place, e.g. as the type of a field. */
     data class InlineRecord(val record: Record) : TypeRef
 
+    /** An Objective-C block; cinterop maps it to a Kotlin function type. */
+    data class Block(val signature: TypeRef) : TypeRef
+
+    /** An Objective-C object pointer, `id`, `Class`, `SEL` or a type parameter, as written in the header. */
+    data class ObjCObject(val spelling: String) : TypeRef
+
+    /** A 16-byte SIMD vector, the only vector size cinterop binds. */
+    data class Vector128(val spelling: String) : TypeRef
+
     /** A type C/cinterop cannot express (`long double`, `__int128`, C++ references, ...). */
     data class Unsupported(val spelling: String) : TypeRef
 }
@@ -63,7 +72,9 @@ fun TypeRef.containsUnsupported(): Boolean = when (this) {
     is TypeRef.Unsupported -> true
     is TypeRef.Pointer -> pointee.containsUnsupported()
     is TypeRef.Array -> element.containsUnsupported()
+    is TypeRef.Block -> signature.containsUnsupported()
     is TypeRef.Function -> result.containsUnsupported() || parameters.any { it.containsUnsupported() }
     is TypeRef.InlineRecord -> record.fields.any { it.type.containsUnsupported() }
-    TypeRef.Void, TypeRef.Bool, is TypeRef.Integer, is TypeRef.Floating, is TypeRef.Named -> false
+    TypeRef.Void, TypeRef.Bool, is TypeRef.Integer, is TypeRef.Floating, is TypeRef.Named,
+    is TypeRef.ObjCObject, is TypeRef.Vector128 -> false
 }

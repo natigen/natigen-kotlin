@@ -74,7 +74,9 @@ linkerOpts.linux = -ldl
     X(CXType, Type_getModifiedType, (CXType t), (t)) \
     X(CXCursor, getTypeDeclaration, (CXType t), (t)) \
     X(long long, Type_getSizeOf, (CXType t), (t)) \
-    X(long long, Type_getAlignOf, (CXType t), (t))
+    X(long long, Type_getAlignOf, (CXType t), (t)) \
+    X(enum CXAvailabilityKind, getCursorAvailability, (CXCursor c), (c)) \
+    X(unsigned, Cursor_isObjCOptional, (CXCursor c), (c))
 
 /* Functions without a result, kept apart because C forbids `return voidExpr;`. */
 #define NG_VOID_FUNCTIONS(X) \
@@ -92,7 +94,9 @@ linkerOpts.linux = -ldl
     X(void, getInclusions, (CXTranslationUnit tu, CXInclusionVisitor visitor, CXClientData data), ()) \
     X(void, tokenize, (CXTranslationUnit tu, CXSourceRange range, CXToken **tokens, unsigned *count), ()) \
     X(CXString, getTokenSpelling, (CXTranslationUnit tu, CXToken token), ()) \
-    X(void, disposeTokens, (CXTranslationUnit tu, CXToken *tokens, unsigned count), ())
+    X(void, disposeTokens, (CXTranslationUnit tu, CXToken *tokens, unsigned count), ()) \
+    X(int, getCursorPlatformAvailability, (CXCursor c, int *alwaysDeprecated, CXString *deprecatedMessage, int *alwaysUnavailable, CXString *unavailableMessage, CXPlatformAvailability *availability, int size), ()) \
+    X(void, disposeCXPlatformAvailability, (CXPlatformAvailability *availability), ())
 
 #define NG_POINTER(ret, name, params, args) static ret (*ng_ptr_##name) params;
 #define NG_VOID_POINTER(name, params, args) static void (*ng_ptr_##name) params;
@@ -224,4 +228,24 @@ static inline char *ng_cursor_tokens(CXTranslationUnit tu, CXCursor c) {
     }
     if (tokens != NULL) ng_ptr_disposeTokens(tu, tokens, count);
     return text;
+}
+
+/* The version that introduced `c` on `platform` ("macos", "ios", ...); false when none is given. */
+static inline int ng_introduced(CXCursor c, const char *platform, int *major, int *minor, int *patch) {
+    enum { NG_MAX_PLATFORMS = 16 };
+    CXPlatformAvailability items[NG_MAX_PLATFORMS];
+    int count = ng_ptr_getCursorPlatformAvailability(c, NULL, NULL, NULL, NULL, items, NG_MAX_PLATFORMS);
+    int found = 0;
+    /* The result counts every platform, even those that did not fit. */
+    for (int i = 0; i < count && i < NG_MAX_PLATFORMS; i++) {
+        const char *name = ng_ptr_getCString(items[i].Platform);
+        if (name != NULL && strcmp(name, platform) == 0 && items[i].Introduced.Major > 0) {
+            *major = items[i].Introduced.Major;
+            *minor = items[i].Introduced.Minor > 0 ? items[i].Introduced.Minor : 0;
+            *patch = items[i].Introduced.Subminor > 0 ? items[i].Introduced.Subminor : 0;
+            found = 1;
+        }
+        ng_ptr_disposeCXPlatformAvailability(&items[i]);
+    }
+    return found;
 }

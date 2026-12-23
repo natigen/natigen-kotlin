@@ -1,0 +1,53 @@
+language objective-c
+header input Kit/Kit.h
+header project Kit/KitTypes.h
+function KitNew() -> void since=13.0 @Kit.framework/Headers/Kit.h:57
+function KitRun(block<fn(int) -> void> block) -> void @Kit.framework/Headers/Kit.h:56
+function KitWide(unsupported<long double> value) -> void @Kit.framework/Headers/Kit.h:58
+enum KitOptions : unsigned long fixed { KitOptionsA=1, KitOptionsB=2 } @Kit.framework/Headers/KitTypes.h:10
+enum KitState : long fixed { KitStateIdle=0, KitStateBusy=1 } @Kit.framework/Headers/KitTypes.h:9
+typedef BOOL = signed char @Kit.framework/Headers/KitTypes.h:4
+typedef KitFloat2 = unsupported<float __attribute__((ext_vector_type(2)))> @Kit.framework/Headers/KitTypes.h:5
+typedef KitFloat3 = vector128<float __attribute__((ext_vector_type(3)))> @Kit.framework/Headers/KitTypes.h:6
+typedef KitFloat4 = vector128<float __attribute__((ext_vector_type(4)))> @Kit.framework/Headers/KitTypes.h:7
+typedef KitOptions = enum KitOptions @Kit.framework/Headers/KitTypes.h:10
+typedef KitState = enum KitState @Kit.framework/Headers/KitTypes.h:9
+typedef KitTransform = block<fn(long) -> long> @Kit.framework/Headers/Kit.h:8
+protocol KitDelegate <NSObject> @Kit.framework/Headers/Kit.h:10
+  -engine:didFinish:(objc<KitEngine *>, objc<NSString *>) -> void @Kit.framework/Headers/Kit.h:11
+  -engineShouldStop:(objc<KitEngine *>) -> typedef BOOL optional @Kit.framework/Headers/Kit.h:13
+  @priority: long optional @Kit.framework/Headers/Kit.h:14
+class KitEngine : NSObject <NSCopying> @Kit.framework/Headers/Kit.h:17
+  @delegate: objc<id<KitDelegate>> @Kit.framework/Headers/Kit.h:18
+  @shared: objc<KitEngine *> @Kit.framework/Headers/Kit.h:19
+  @running: typedef BOOL @Kit.framework/Headers/Kit.h:20
+  @precise: unsupported<long double> @Kit.framework/Headers/Kit.h:21
+  -initWithName:(objc<NSString *>) -> typedef instancetype @Kit.framework/Headers/Kit.h:22
+  -init() -> typedef instancetype unavailable @Kit.framework/Headers/Kit.h:23
+  -find:error:(objc<Item>, ptr<objc<NSError *>>) -> objc<NSString *> @Kit.framework/Headers/Kit.h:24
+  -run:(block<fn(objc<NSString *>, objc<NSError *>) -> void>) -> void @Kit.framework/Headers/Kit.h:25
+  -apply:to:(typedef KitTransform, long) -> long @Kit.framework/Headers/Kit.h:26
+  -log:(objc<NSString *>, ...) -> void @Kit.framework/Headers/Kit.h:27
+  -perform:on:(objc<SEL>, objc<Class>) -> void @Kit.framework/Headers/Kit.h:28
+  -makeName() -> objc<NSString *> @Kit.framework/Headers/Kit.h:29
+  +reset() -> void @Kit.framework/Headers/Kit.h:30
+  -wide() -> unsupported<long double> @Kit.framework/Headers/Kit.h:31
+  -widePointer:(ptr<unsupported<long double>>) -> void @Kit.framework/Headers/Kit.h:32
+  -row() -> typedef KitFloat4 @Kit.framework/Headers/Kit.h:33
+  -triple() -> typedef KitFloat3 @Kit.framework/Headers/Kit.h:34
+  -pair() -> typedef KitFloat2 @Kit.framework/Headers/Kit.h:35
+  -current() -> void since=11.0 @Kit.framework/Headers/Kit.h:36
+  -future() -> void since=14.2 @Kit.framework/Headers/Kit.h:37
+  -old() -> void since=10.0 deprecated @Kit.framework/Headers/Kit.h:38
+  -gone() -> void unavailable @Kit.framework/Headers/Kit.h:39
+category KitEngine(Extras) @Kit.framework/Headers/Kit.h:42
+  -extra() -> void @Kit.framework/Headers/Kit.h:43
+class KitLater : NSObject since=15.0 @Kit.framework/Headers/Kit.h:51
+  -later() -> void since=15.0 @Kit.framework/Headers/Kit.h:52
+protocol NSCopying @Kit.framework/Headers/KitTypes.h:14
+class NSError : NSObject @Kit.framework/Headers/KitTypes.h:21
+class NSObject <NSObject> @Kit.framework/Headers/KitTypes.h:17
+protocol NSObject @Kit.framework/Headers/KitTypes.h:12
+class NSString : NSObject @Kit.framework/Headers/KitTypes.h:19
+category NSString(KitAdditions) @Kit.framework/Headers/Kit.h:46
+  -kitReversed() -> objc<NSString *> @Kit.framework/Headers/Kit.h:47

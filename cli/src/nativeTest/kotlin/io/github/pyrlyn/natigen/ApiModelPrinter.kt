@@ -1,7 +1,10 @@
 package io.github.pyrlyn.natigen
 
 import io.github.pyrlyn.natigen.model.ApiModel
+import io.github.pyrlyn.natigen.model.Availability
 import io.github.pyrlyn.natigen.model.HeaderRole
+import io.github.pyrlyn.natigen.model.ObjCMember
+import io.github.pyrlyn.natigen.model.ObjCMemberKind
 import io.github.pyrlyn.natigen.model.Record
 import io.github.pyrlyn.natigen.model.SourceLocation
 import io.github.pyrlyn.natigen.model.TypeRef
@@ -18,7 +21,7 @@ object ApiModelPrinter {
         model.headers.filter { it.role != HeaderRole.SYSTEM }.forEach { appendLine("header ${it.role.name.lowercase()} ${it.includeName}") }
         model.functions.forEach { function ->
             val parameters = function.parameters.map { "${type(it.type)} ${it.name}".trim() } + listOfNotNull("...".takeIf { function.variadic })
-            appendLine("function ${function.name}(${parameters.joinToString(", ")}) -> ${type(function.result)} ${where(function.location)}")
+            appendLine("function ${function.name}(${parameters.joinToString(", ")}) -> ${type(function.result)}${availability(function.availability)} ${where(function.location)}")
         }
         model.records.forEach { appendLine("${record(it)} ${where(it.location)}") }
         model.enums.forEach { enum ->
@@ -29,7 +32,24 @@ object ApiModelPrinter {
         model.typedefs.forEach { appendLine("typedef ${it.name} = ${type(it.target)} ${where(it.location)}") }
         model.macros.forEach { appendLine("macro ${it.name} = ${it.body} ${where(it.location)}") }
         model.cppDeclarations.forEach { appendLine("c++ ${it.kind.name.lowercase()} ${it.name} ${where(it.location)}") }
+        model.objcDeclarations.forEach { declaration ->
+            val superclass = declaration.superclass?.let { " : $it" }.orEmpty()
+            val protocols = if (declaration.protocols.isEmpty()) "" else " <${declaration.protocols.joinToString(", ")}>"
+            appendLine("${declaration.kind.description} ${declaration.name}$superclass$protocols${availability(declaration.availability)} ${where(declaration.location)}")
+            declaration.members.forEach { appendLine("  ${member(it)} ${where(it.location)}") }
+        }
     }
+
+    private fun member(member: ObjCMember): String {
+        val parameters = member.parameters.map(::type) + listOfNotNull("...".takeIf { member.variadic })
+        val signature = if (member.kind == ObjCMemberKind.PROPERTY) ": ${type(member.result)}" else "(${parameters.joinToString(", ")}) -> ${type(member.result)}"
+        val optional = if (member.optional) " optional" else ""
+        return "${member.kind.prefix}${member.name}$signature$optional${availability(member.availability)}"
+    }
+
+    private fun availability(availability: Availability): String =
+        listOfNotNull(availability.introduced?.let { "since=$it" }, "deprecated".takeIf { availability.deprecated }, "unavailable".takeIf { availability.unavailable })
+            .joinToString("") { " $it" }
 
     private fun record(record: Record): String {
         val head = "${record.kind.keyword} ${record.name.ifEmpty { "<anonymous>" }}"
@@ -55,6 +75,9 @@ object ApiModelPrinter {
         }
         is TypeRef.Named -> "${type.kind.keyword} ${type.name.ifEmpty { "<anonymous>" }}"
         is TypeRef.InlineRecord -> "inline ${record(type.record)}"
+        is TypeRef.Block -> "block<${type(type.signature)}>"
+        is TypeRef.ObjCObject -> "objc<${type.spelling}>"
+        is TypeRef.Vector128 -> "vector128<${type.spelling}>"
         is TypeRef.Unsupported -> "unsupported<${type.spelling}>"
     }
 }

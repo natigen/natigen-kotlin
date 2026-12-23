@@ -71,6 +71,29 @@ abstract class GenerateDef @Inject constructor(private val exec: ExecOperations)
     }
 }
 
+/** Builds the test framework in src/objc as a static framework, laid out as Xcode does. */
+abstract class BuildFramework @Inject constructor(private val exec: ExecOperations, private val files: FileSystemOperations) : DefaultTask() {
+    @get:InputDirectory abstract val source: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val framework = output.dir("Kit.framework").get()
+        files.sync {
+            from(source) { include("*.h") }
+            into(framework.dir("Headers"))
+        }
+        val objectFile = temporaryDir.resolve("Kit.o").path
+        exec.exec {
+            commandLine(
+                "xcrun", "clang", "-c", "-fobjc-arc", "-target", "arm64-apple-macos12.0", "-F", output.get().asFile.path,
+                source.file("Kit.m").get().asFile.path, "-o", objectFile,
+            )
+        }
+        exec.exec { commandLine("xcrun", "libtool", "-static", "-o", framework.file("Kit").asFile.path, objectFile) }
+    }
+}
+
 kotlin {
     val target = if (isMacOs) macosArm64() else linuxX64()
     target.apply {
@@ -110,6 +133,32 @@ kotlin {
                 // Kotlin/Native ships platform.zlib (and platform.sqlite3 on macOS); without this,
                 // cinterop would reuse those and the test would not exercise natigen's .def.
                 extraOpts("-no-default-libs")
+            }
+        }
+        if (isMacOs) {
+            val frameworks = layout.buildDirectory.dir("objc")
+            val buildKit = tasks.register<BuildFramework>("buildKitFramework") {
+                source.set(layout.projectDirectory.dir("src/objc"))
+                output.set(frameworks)
+            }
+            val generateKit = tasks.register<GenerateDef>("generateKitDef") {
+                dependsOn(":cli:linkDebugExecutable${hostTarget.replaceFirstChar(Char::uppercase)}", buildKit)
+                worker.set(natigen)
+                libraryName.set("kit")
+                platform.set(hostPlatform)
+                packageName.set("e2e.kit")
+                request.set(
+                    provider {
+                        """{"contract_version":1,"base_dir":"${frameworks.get().asFile.path}","name":"kit","output":"gen",""" +
+                            """"platforms":{"macos":{"driver":"objc","headers":["Kit.framework/Headers/Kit.h"]}}}"""
+                    },
+                )
+                // Nothing is added: the generated .def alone must find and link the framework.
+                extraLines.set(emptyList())
+                output.set(layout.buildDirectory.file("natigen/kit.def"))
+            }
+            compilations.getByName("main").cinterops.create("kit") {
+                definitionFile.set(generateKit.map { layout.buildDirectory.file("natigen/kit.def").get() })
             }
         }
     }

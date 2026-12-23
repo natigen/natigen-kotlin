@@ -30,6 +30,9 @@ import kotlinx.cinterop.readValue
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.value
+import io.github.pyrlyn.natigen.clang.native.ng_introduced
+import io.github.pyrlyn.natigen.model.OsVersion
+import kotlinx.cinterop.IntVar
 
 internal typealias Cursor = CValue<CXCursor>
 internal typealias ClangType = CValue<CXType>
@@ -72,6 +75,13 @@ internal fun Cursor.tokens(unit: CXTranslationUnit): String {
     } finally {
         ng_free(text)
     }
+}
+
+/** The version of [platform] that introduced [cursor], from its availability attributes. */
+internal fun introduced(cursor: Cursor, platform: String): OsVersion? = memScoped {
+    val (major, minor, patch) = List(3) { alloc<IntVar>() }
+    if (ng_introduced(cursor, platform, major.ptr, minor.ptr, patch.ptr) == 0) return null
+    OsVersion(major.value, minor.value, patch.value)
 }
 
 /** File, line and column of [location] after macro expansion; null for built-in declarations. */

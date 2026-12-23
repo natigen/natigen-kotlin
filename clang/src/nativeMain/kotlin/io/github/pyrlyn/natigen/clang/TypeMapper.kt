@@ -47,15 +47,29 @@ import io.github.pyrlyn.natigen.model.IntegerKind
 import io.github.pyrlyn.natigen.model.NamedKind
 import io.github.pyrlyn.natigen.model.Record
 import io.github.pyrlyn.natigen.model.TypeRef
+import io.github.pyrlyn.natigen.clang.native.CXType_BlockPointer
+import io.github.pyrlyn.natigen.clang.native.CXType_ExtVector
+import io.github.pyrlyn.natigen.clang.native.CXType_ObjCClass
+import io.github.pyrlyn.natigen.clang.native.CXType_ObjCId
+import io.github.pyrlyn.natigen.clang.native.CXType_ObjCObjectPointer
+import io.github.pyrlyn.natigen.clang.native.CXType_ObjCSel
+import io.github.pyrlyn.natigen.clang.native.CXType_ObjCTypeParam
+import io.github.pyrlyn.natigen.clang.native.CXType_Vector
+import io.github.pyrlyn.natigen.clang.native.ng_Type_getSizeOf
+import io.github.pyrlyn.natigen.clang.native.ng_getCanonicalType
+import io.github.pyrlyn.natigen.model.Language
 
 /**
  * Maps libclang types to [TypeRef]. [onRecord] is told about every named struct/union a type
  * refers to, so opaque handles (declared only through a typedef or a pointer) still reach the
- * model; [inlineRecord] builds anonymous records that are defined in place.
+ * model; [isProjectDeclaration] tells project typedefs, which the model defines, from system ones;
+ * [inlineRecord] builds anonymous records that are defined in place.
  */
 internal class TypeMapper(
     private val onRecord: (Cursor) -> Unit,
     private val inlineRecord: (Cursor) -> Record,
+    private val language: Language,
+    private val isProjectDeclaration: (Cursor) -> Boolean,
 ) {
     fun map(type: ClangType): TypeRef {
         val kind = type.kind
@@ -68,7 +82,7 @@ internal class TypeMapper(
             CXType_Pointer -> ng_getPointeeType(type).let { TypeRef.Pointer(map(it), ng_isConstQualifiedType(it) != 0u) }
             CXType_ConstantArray -> TypeRef.Array(map(ng_getArrayElementType(type)), ng_getArraySize(type))
             CXType_IncompleteArray -> TypeRef.Array(map(ng_getArrayElementType(type)), null)
-            CXType_Typedef -> TypeRef.Named(ng_getTypeDeclaration(type).spelling, NamedKind.TYPEDEF)
+            CXType_Typedef -> typedef(type)
             CXType_Elaborated -> map(ng_Type_getNamedType(type))
             CXType_Attributed -> map(ng_Type_getModifiedType(type))
             CXType_Record -> record(ng_getTypeDeclaration(type))
@@ -81,9 +95,32 @@ internal class TypeMapper(
                 variadic = ng_isFunctionTypeVariadic(type) != 0u,
             )
             CXType_FunctionNoProto -> TypeRef.Function(map(ng_getResultType(type)), emptyList(), variadic = false)
+            CXType_BlockPointer -> TypeRef.Block(map(ng_getPointeeType(type)))
+            CXType_ObjCObjectPointer, CXType_ObjCId, CXType_ObjCClass, CXType_ObjCSel, CXType_ObjCTypeParam -> TypeRef.ObjCObject(type.spelling)
+            CXType_Vector, CXType_ExtVector -> vector(type)
             else -> TypeRef.Unsupported(type.spelling)
         }
     }
+
+    /**
+     * The model does not define system typedefs, so a backend could not see that `simd_float2` hides
+     * a type cinterop drops; Objective-C headers use those often enough to look through them here.
+     */
+    private fun typedef(type: ClangType): TypeRef {
+        val declaration = ng_getTypeDeclaration(type)
+        if (language == Language.OBJC && !isProjectDeclaration(declaration)) {
+            when (map(ng_getCanonicalType(type))) {
+                is TypeRef.Unsupported -> return TypeRef.Unsupported(type.spelling)
+                is TypeRef.Vector128 -> return TypeRef.Vector128(type.spelling)
+                else -> Unit
+            }
+        }
+        return TypeRef.Named(declaration.spelling, NamedKind.TYPEDEF)
+    }
+
+    /** Size decides, not the element count: cinterop binds `simd_float3`, which is padded to 16 bytes. */
+    private fun vector(type: ClangType): TypeRef =
+        if (language == Language.OBJC && ng_Type_getSizeOf(type) == VECTOR_BYTES) TypeRef.Vector128(type.spelling) else TypeRef.Unsupported(type.spelling)
 
     private fun record(declaration: Cursor): TypeRef {
         if (ng_Cursor_isAnonymous(declaration) != 0u) return TypeRef.InlineRecord(inlineRecord(declaration))
@@ -93,6 +130,8 @@ internal class TypeMapper(
     }
 
     private companion object {
+        const val VECTOR_BYTES = 16L
+
         val INTEGERS = mapOf(
             CXType_Char_U to IntegerKind.CHAR,
             CXType_Char_S to IntegerKind.CHAR,

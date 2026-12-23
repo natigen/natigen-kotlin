@@ -4,16 +4,19 @@ import io.github.pyrlyn.natigen.backend.Backend
 import io.github.pyrlyn.natigen.backend.BackendConfig
 import io.github.pyrlyn.natigen.backend.BackendOption
 import io.github.pyrlyn.natigen.backend.GeneratedFile
+import io.github.pyrlyn.natigen.discovery.CompilerFlags
+import io.github.pyrlyn.natigen.discovery.FrameworkHeader
 import io.github.pyrlyn.natigen.model.ApiModel
 import io.github.pyrlyn.natigen.model.Diagnostic
 import io.github.pyrlyn.natigen.model.FunctionDecl
 import io.github.pyrlyn.natigen.model.HeaderRole
+import io.github.pyrlyn.natigen.model.Language
 import io.github.pyrlyn.natigen.model.NamedKind
 import io.github.pyrlyn.natigen.model.Severity
 import io.github.pyrlyn.natigen.model.TypeRef
 import io.github.pyrlyn.natigen.text.Suggestions
 
-/** Writes a `.def` file for Kotlin/Native cinterop. cinterop binds C only, so C++ constructs are errors. */
+/** Writes a `.def` file for Kotlin/Native cinterop, which binds C and Objective-C only, so C++ constructs are errors. */
 class DefBackend : Backend {
     override val id: String = "def"
 
@@ -54,6 +57,7 @@ class DefBackend : Backend {
                 add(Diagnostic(Severity.WARNING, "--$option: cinterop knows no platform '$platform' and will ignore its flags$hint"))
             }
         }
+        addAll(ObjCDiagnostics.of(model))
         for (function in unbindable(model)) {
             add(Diagnostic(Severity.WARNING, "function '${function.name}' uses a type cinterop cannot bind; added to excludedFunctions", function.location))
         }
@@ -64,19 +68,23 @@ class DefBackend : Backend {
         val namedEnums = model.enums.filter { it.name.isNotEmpty() && it.constants.isNotEmpty() }
         val (flagEnums, plainEnums) = namedEnums.partition(EnumStyle::isFlagSet)
         val (forcedIncludes, compilerOptions) = splitForcedIncludes(model.compilerOptions)
+        val objc = model.language == Language.OBJC
         val def = DefFile(
+            language = "Objective-C".takeIf { objc },
             headers = forcedIncludes + projectHeaders.filter { it.role == HeaderRole.INPUT }.map { it.includeName },
             headerFilter = projectHeaders.map { it.includeName }.distinct().sorted(),
             packageName = packageName(model, config),
             compilerOptions = compilerOptions,
             platformCompilerOptions = withHost(platformFlags(config.all(PLATFORM_COMPILER_OPT)), config.hostFlags.platform, config.hostFlags.compilerOptions),
-            linkerOptions = config.all(LINKER_OPT),
+            linkerOptions = config.all(LINKER_OPT) + if (objc) frameworkOptions(model) else emptyList(),
             platformLinkerOptions = withHost(platformFlags(config.all(PLATFORM_LINKER_OPT)), config.hostFlags.platform, config.hostFlags.linkerOptions),
             staticLibraries = config.all(STATIC_LIBRARY).distinct().sorted(),
             libraryPaths = config.all(LIBRARY_PATH).distinct(),
             excludedFunctions = (config.all(EXCLUDE_FUNCTION) + unbindable(model).map { it.name }).distinct().sorted(),
-            strictEnums = plainEnums.map { it.name }.sorted(),
-            nonStrictEnums = flagEnums.map { it.name }.sorted(),
+            // NS_ENUM and NS_OPTIONS say what they are, and cinterop reads that; guessing from values
+            // would turn a two-flag NS_OPTIONS into an enum class.
+            strictEnums = if (objc) emptyList() else plainEnums.map { it.name }.sorted(),
+            nonStrictEnums = if (objc) emptyList() else flagEnums.map { it.name }.sorted(),
         )
         return buildList {
             add(GeneratedFile(config.output, DefWriter.write(def)))
@@ -88,6 +96,13 @@ class DefBackend : Backend {
                 "markdown" -> add(GeneratedFile(config.output + ".md", ApiDocumentation.write(model, def.excludedFunctions.toSet())))
             }
         }
+    }
+
+    /** Links the frameworks the input headers belong to, found where the headers were. */
+    private fun frameworkOptions(model: ApiModel): List<String> {
+        val names = model.headers.filter { it.role == HeaderRole.INPUT }.mapNotNull { FrameworkHeader.parse(it.path)?.linkName }.distinct()
+        if (names.isEmpty()) return emptyList()
+        return CompilerFlags(model.compilerOptions).frameworkDirectories.map { "-F$it" } + names.flatMap { listOf("-framework", it) }
     }
 
     /**
@@ -129,7 +144,9 @@ class DefBackend : Backend {
 
     /** Functions with a parameter or result type that cinterop rejects, seen through typedef chains. */
     private fun unbindable(model: ApiModel): List<FunctionDecl> = model.functions.filter { function ->
-        (function.parameters.map { it.type } + function.result).any { unsupported(it, model, mutableSetOf()) }
+        (function.parameters.map { it.type } + function.result).any {
+            if (model.language == Language.OBJC) ObjCDiagnostics.isDropped(it, model) else unsupported(it, model, mutableSetOf())
+        }
     }
 
     private fun unsupported(type: TypeRef, model: ApiModel, seen: MutableSet<String>): Boolean = when (type) {
@@ -138,8 +155,10 @@ class DefBackend : Backend {
         is TypeRef.Pointer -> unsupported(type.pointee, model, seen)
         is TypeRef.Array -> unsupported(type.element, model, seen)
         is TypeRef.Function -> (type.parameters + type.result).any { unsupported(it, model, seen) }
+        is TypeRef.Block -> unsupported(type.signature, model, seen)
         is TypeRef.Unsupported -> true
-        TypeRef.Void, TypeRef.Bool, is TypeRef.Integer, is TypeRef.Floating, is TypeRef.InlineRecord -> false
+        TypeRef.Void, TypeRef.Bool, is TypeRef.Integer, is TypeRef.Floating, is TypeRef.InlineRecord,
+        is TypeRef.ObjCObject, is TypeRef.Vector128 -> false
     }
 
     private fun platformFlags(values: List<String>): Map<String, List<String>> = values.mapNotNull(::platformFlag)

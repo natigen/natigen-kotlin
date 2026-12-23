@@ -6,6 +6,7 @@ object DefWriter {
 
     fun write(def: DefFile): String = buildString {
         appendLine(HEADER_COMMENT)
+        entry("language", listOfNotNull(def.language))
         entry("headers", def.headers)
         entry("headerFilter", def.headerFilter)
         entry("package", listOf(def.packageName))

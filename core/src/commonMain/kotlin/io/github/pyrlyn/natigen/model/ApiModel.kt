@@ -20,6 +20,7 @@ data class Header(val path: String, val includeName: String, val role: HeaderRol
 enum class Language(val id: String) {
     C("c"),
     CPP("c++"),
+    OBJC("objective-c"),
 }
 
 /**
@@ -41,6 +42,7 @@ data class ApiModel(
     val typedefs: List<Typedef>,
     val macros: List<Macro>,
     val cppDeclarations: List<CppDeclaration>,
+    val objcDeclarations: List<ObjCDeclaration> = emptyList(),
 ) {
     fun typedef(name: String): Typedef? = typedefs.firstOrNull { it.name == name }
 }

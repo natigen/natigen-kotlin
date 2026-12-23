@@ -4,6 +4,7 @@ import io.github.pyrlyn.natigen.ExitCode
 import io.github.pyrlyn.natigen.Invocation
 import io.github.pyrlyn.natigen.clang.SysrootResolver
 import io.github.pyrlyn.natigen.discovery.CompilerFlags
+import io.github.pyrlyn.natigen.model.Language
 
 /** A request the worker refuses, with the contract exit code to answer it with. */
 class RequestException(val exitCode: Int, message: String) : Exception(message)
@@ -13,7 +14,7 @@ class Job(val platform: String, val invocation: Invocation)
 
 /**
  * A request in the shared natigen schema (vendored as contract/request.schema.json).
- * natigen-kotlin supports the c driver (cinterop .def) and the jvm driver (Java FFM
+ * natigen-kotlin supports the c and objc drivers (cinterop .def) and the jvm driver (Java FFM
  * bindings of the same C headers). Every other driver, and every field it cannot
  * honour, is refused with exit code 3 and named in the diagnostic; nothing is ignored.
  */
@@ -39,8 +40,15 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
          */
         val PLATFORM_TARGETS = mapOf("windows" to SysrootResolver.MINGW_TRIPLE)
 
+        /**
+         * The clang targets of the objc driver, with the deployment targets of Kotlin/Native 2.5.0
+         * (`minVersion.*` in its konan.properties): cinterop parses for the same ones, and natigen
+         * compares API availability with them. `-target` in compiler_options overrides them.
+         */
+        val OBJC_TARGETS = mapOf("macos" to "arm64-apple-macos12.0", "ios" to "arm64-apple-ios15.0")
+
         /** natigen-kotlin's backend for each driver it supports, and the generated file's extension. */
-        val BACKENDS = mapOf("c" to ("def" to ".def"), "jvm" to ("jvm" to ".java"))
+        val BACKENDS = mapOf("c" to ("def" to ".def"), "objc" to ("def" to ".def"), "jvm" to ("jvm" to ".java"))
 
         private val BAD = ExitCode.USAGE.code
         private val UNSUPPORTED = ExitCode.UNSUPPORTED.code
@@ -80,10 +88,14 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
         private fun job(platform: String, entry: Map<*, *>, baseDir: String, name: String, output: String): Job {
             val at = "platforms.$platform"
             (entry.keys - PLATFORM_FIELDS).firstOrNull()?.let { throw RequestException(BAD, "$at: unknown field '$it'") }
-            val driver = entry["driver"] ?: throw RequestException(UNSUPPORTED, "$at: no driver; natigen-kotlin needs driver c or jvm")
+            val driver = entry["driver"] ?: throw RequestException(UNSUPPORTED, "$at: no driver; natigen-kotlin needs driver c, objc or jvm")
             if (driver !is String || driver !in DRIVERS) throw RequestException(BAD, "$at.driver: unknown driver '$driver'")
             val (backend, extension) = BACKENDS[driver]
-                ?: throw RequestException(UNSUPPORTED, "$at.driver: driver '$driver' is not supported by natigen-kotlin (supported: c, jvm)")
+                ?: throw RequestException(UNSUPPORTED, "$at.driver: driver '$driver' is not supported by natigen-kotlin (supported: c, objc, jvm)")
+            val objc = driver == "objc"
+            if (objc && platform !in OBJC_TARGETS) {
+                throw RequestException(UNSUPPORTED, "$at.driver: driver 'objc' works only for ${OBJC_TARGETS.keys.joinToString(" and ")}")
+            }
             (entry.keys - SUPPORTED_PLATFORM_FIELDS).firstOrNull()?.let {
                 throw RequestException(UNSUPPORTED, "$at.$it is not supported by natigen-kotlin")
             }
@@ -92,7 +104,7 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
             val resolve = { p: String -> if (isAbsolute(p)) p else "$baseDir/$p" }
             val frameworks = strings(entry, "framework_paths", at).map { "-F" + resolve(it) }
             val compilerOptions = frameworks + strings(entry, "compiler_options", at)
-            val target = if (CompilerFlags(compilerOptions).target != null) null else PLATFORM_TARGETS[platform]
+            val target = if (CompilerFlags(compilerOptions).target != null) null else (if (objc) OBJC_TARGETS else PLATFORM_TARGETS)[platform]
             val sysroot = entry["sysroot"]?.let { it as? String ?: throw RequestException(BAD, "$at.sysroot must be a string") }
             return Job(
                 platform,
@@ -103,7 +115,7 @@ class WorkerRequest(val baseDir: String, val name: String, val output: String, v
                     compilerOptions = compilerOptions,
                     target = target,
                     libclang = null,
-                    language = null,
+                    language = if (objc) Language.OBJC else null,
                     include = emptyList(),
                     exclude = emptyList(),
                     check = false,
