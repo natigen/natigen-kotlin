@@ -1,7 +1,16 @@
 package io.github.pyrlyn.natigen.discovery
 
 /** Directories the compiler already searches for frameworks: the user's `-F` and the SDK's own. */
-class FrameworkSearch(val directories: List<String>)
+class FrameworkSearch(val directories: List<String>) {
+    companion object {
+        /**
+         * The SDK links WebKit, JavaScriptCore and other separately updated frameworks into its
+         * `Cryptexes`, so their resolved paths are outside the usual directory.
+         */
+        fun sdkDirectories(sysroot: String): List<String> =
+            listOf("$sysroot/System/Library/Frameworks", "$sysroot/System/Cryptexes/OS/System/Library/Frameworks")
+    }
+}
 
 /**
  * A header inside an Apple framework bundle. Umbrella frameworks nest others

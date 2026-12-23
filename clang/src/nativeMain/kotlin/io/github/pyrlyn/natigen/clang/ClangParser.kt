@@ -82,7 +82,7 @@ class ClangParser(private val resourceDirectory: String?) {
             inputs = request.headers,
             inputDirectories = request.inputDirectories,
             sharedRoots = SHARED_PREFIXES.map(::canonicalPath),
-            frameworks = FrameworkSearch((flags.frameworkDirectories + "${sysroot.orEmpty()}/System/Library/Frameworks").map(::canonicalPath))
+            frameworks = FrameworkSearch((flags.frameworkDirectories + FrameworkSearch.sdkDirectories(sysroot.orEmpty())).map(::canonicalPath))
                 .takeIf { request.language == Language.OBJC },
         )
         val modelOptions = CompilerFlags.merge(request.compilerOptions, layout.addedIncludeDirectories.map { "-I$it" } + layout.addedFrameworkDirectories.map { "-F$it" })

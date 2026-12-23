@@ -37,9 +37,12 @@ class IncludeLayoutTest {
 
     @Test
     fun systemFrameworksNeedNoSearchDirectory() {
-        val input = "/sdk/System/Library/Frameworks/AppKit.framework/Versions/C/Headers/AppKit.h"
-        val search = FrameworkSearch(listOf("/sdk/System/Library/Frameworks"))
-        val layout = IncludeLayout(emptyList(), system, listOf(input), emptyList(), frameworks = search)
+        val inputs = listOf(
+            "/sdk/System/Library/Frameworks/AppKit.framework/Versions/C/Headers/AppKit.h",
+            "/sdk/System/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/Headers/WebKit.h",
+        )
+        val search = FrameworkSearch(FrameworkSearch.sdkDirectories("/sdk"))
+        val layout = IncludeLayout(emptyList(), system, inputs, emptyList(), frameworks = search)
         assertEquals(emptyList(), layout.addedFrameworkDirectories)
     }
 
