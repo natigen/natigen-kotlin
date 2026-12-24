@@ -10,7 +10,7 @@ script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$script_dir/triples.sh"
 
-repo=${NATIGEN_REPO:-pyrlyn/natigen}
+repo=${NATIGEN_REPO:-natigen/natigen-kotlin}
 install_dir=${NATIGEN_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}
 state_dir=${NATIGEN_STATE_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/natigen}
 require_libclang=${NATIGEN_REQUIRE_LIBCLANG:-1}
@@ -26,7 +26,7 @@ usage: install.sh [install|upgrade|uninstall]
 Environment:
   NATIGEN_INSTALL_DIR        directory for the binary (default: ~/.local/bin)
   NATIGEN_VERSION            version without a leading v (default: latest)
-  NATIGEN_REPO               GitHub owner/name (default: pyrlyn/natigen)
+  NATIGEN_REPO               GitHub owner/name (default: natigen/natigen-kotlin)
   NATIGEN_RELEASE_DIR        local directory of archives, for tests and offline use
   NATIGEN_OS                 darwin or linux (default: uname -s)
   NATIGEN_ARCH               arm64 or x64 (default: uname -m)

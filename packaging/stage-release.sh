@@ -13,7 +13,7 @@ parts=${1:?usage: stage-release.sh <parts-dir> <out-dir>}
 out=${2:?usage: stage-release.sh <parts-dir> <out-dir>}
 root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 version=$(tr -d '[:space:]' < "$root/VERSION")
-repo=${NATIGEN_REPO:-pyrlyn/natigen}
+repo=${NATIGEN_REPO:-natigen/natigen-kotlin}
 
 rm -rf "$out"
 mkdir -p "$out"
@@ -33,7 +33,20 @@ for triple in $(natigen_release_triples); do
     printf '%s  %s\n' "$actual" "$asset" >> "$out/SHA256SUMS"
 done
 
-cp "$script_dir/install.sh" "$out/install.sh"
+# The published script runs on its own (curl | sh), so the files it sources are written into it.
+awk -v dir="$script_dir" '
+    /^\. "\$script_dir\/[a-z]+\.sh"$/ {
+        file = $0
+        sub(/^.*\//, "", file)
+        sub(/"$/, "", file)
+        file = dir "/" file
+        while ((status = (getline line < file)) > 0) print line
+        if (status < 0) exit 1
+        close(file)
+        next
+    }
+    { print }
+' "$script_dir/install.sh" > "$out/install.sh" || die "could not assemble install.sh"
 chmod 755 "$out/install.sh"
 sh "$script_dir/render-formula.sh" "$out/SHA256SUMS" "$version" "$out/natigen.rb"
 

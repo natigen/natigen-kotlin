@@ -55,7 +55,7 @@ run_install() {
     export NATIGEN_REQUIRE_LIBCLANG="${NATIGEN_REQUIRE_LIBCLANG:-0}"
     export NATIGEN_OS="${NATIGEN_OS:-linux}"
     export NATIGEN_ARCH="${NATIGEN_ARCH:-x64}"
-    export NATIGEN_REPO="${NATIGEN_REPO:-pyrlyn/natigen}"
+    export NATIGEN_REPO="${NATIGEN_REPO:-natigen/natigen-kotlin}"
     if [ -n "${NATIGEN_RELEASE_DIR:-}" ]; then export NATIGEN_RELEASE_DIR; fi
     if [ -n "${NATIGEN_INSTALL_DIR:-}" ]; then export NATIGEN_INSTALL_DIR; fi
     if [ -n "${NATIGEN_STATE_DIR:-}" ]; then export NATIGEN_STATE_DIR; fi
@@ -246,13 +246,23 @@ assert_status "$status" 2 "unknown command"
 # Staging a release from the three triples fills the formula with those checksums.
 parts="$tmp/parts"
 out="$tmp/staged"
+staged_version=$(tr -d '[:space:]' < "$script_dir/../VERSION")
 i=0
 for triple in $(sh -c ". '$script_dir/triples.sh'; natigen_release_triples"); do
     i=$((i + 1))
-    write_fake "0.1.0" "$tmp/fake-$i" ok
-    NATIGEN_VERSION=0.1.0 sh "$script_dir/package.sh" "$triple" "$tmp/fake-$i" "$parts/$triple" >/dev/null
+    write_fake "$staged_version" "$tmp/fake-$i" ok
+    NATIGEN_VERSION="$staged_version" sh "$script_dir/package.sh" "$triple" "$tmp/fake-$i" "$parts/$triple" >/dev/null
 done
 sh "$script_dir/stage-release.sh" "$parts" "$out"
+# The published installer is piped into sh, with none of its sibling scripts around.
+mkdir -p "$tmp/alone"
+(
+    cd "$tmp/alone"
+    NATIGEN_OS=linux NATIGEN_ARCH=x64 NATIGEN_REQUIRE_LIBCLANG=0 NATIGEN_VERSION="$staged_version" \
+        NATIGEN_RELEASE_DIR="$out" NATIGEN_INSTALL_DIR="$tmp/alone/bin" NATIGEN_STATE_DIR="$tmp/alone/share" \
+        sh < "$out/install.sh"
+) >"$tmp/out" 2>"$tmp/err" || fail "published install.sh does not run on its own: $(cat "$tmp/err")"
+[ "$("$tmp/alone/bin/natigen" --version)" = "natigen $staged_version" ] || fail "version after a piped install"
 grep -q 'depends_on "llvm"' "$out/natigen.rb" || fail "formula does not depend on llvm"
 grep -q 'does not bundle libclang' "$out/RELEASE_NOTES.md" || fail "release notes hide libclang"
 grep -q 'aarch64-apple-darwin' "$out/natigen.rb" || fail "formula misses macOS arm64"

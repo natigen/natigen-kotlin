@@ -87,7 +87,7 @@ libclang is still required at run time and is not inside the archive: Homebrew `
 Homebrew formula, mise, upgrade, and uninstall steps are in [docs/install.md](docs/install.md).
 
 ```sh
-curl -fsSL https://github.com/pyrlyn/natigen/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/natigen/natigen-kotlin/releases/latest/download/install.sh | sh
 ```
 
 The script installs into `~/.local/bin` without sudo. It checks `SHA256SUMS` before replacing
@@ -183,7 +183,7 @@ detected libclang that does not load is skipped and the next one tried. `natigen
 prints every choice and why, with a fix for whatever failed:
 
 ```text
-natigen 0.1.0
+natigen 0.2.0
 host: macos aarch64
 config: none (pass --config FILE or create natigen.toml)
 backend: def (available: def, jvm)

@@ -9,7 +9,7 @@ script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 sums=${1:?usage: render-formula.sh <SHA256SUMS> <version> <outfile>}
 version=${2:?usage: render-formula.sh <SHA256SUMS> <version> <outfile>}
 outfile=${3:?usage: render-formula.sh <SHA256SUMS> <version> <outfile>}
-repo=${NATIGEN_REPO:-pyrlyn/natigen}
+repo=${NATIGEN_REPO:-natigen/natigen-kotlin}
 
 hash_of() {
     _triple=$1
